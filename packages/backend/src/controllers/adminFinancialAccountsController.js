@@ -35,6 +35,11 @@ function buildAdminFinancialAccountsController(service) {
     }
   }
 
+  async function createReimbursement(req, res) {
+    try { res.status(201).json(await service.createReimbursement(req.body, { user: req.user })); }
+    catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+  }
+
   async function createExpense(req, res) {
     try {
       const expense = await service.createExpense(req.body, { user: req.user });
@@ -162,6 +167,7 @@ function buildAdminFinancialAccountsController(service) {
   }
 
   return {
+    createReimbursement,
     listAccounts,
     createAccount,
     updateAccount,

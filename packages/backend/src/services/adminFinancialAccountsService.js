@@ -401,6 +401,16 @@ function buildAdminFinancialAccountsService(consumer) {
     });
   }
 
+  async function createReimbursement(input, context = {}) {
+    const sourceType = normalizeEnum(input?.sourceType, new Set(['EXPENSE', 'CONTRIBUTION']), 'sourceType');
+    return consumer.createReimbursement({
+      sourceType, sourceId: normalizeId(input?.sourceId),
+      allocationId: sourceType === 'EXPENSE' ? normalizeId(input?.allocationId) : null,
+      accountId: normalizeId(input?.accountId), amount: normalizePositiveMoney(input?.amount),
+      occurredAt: normalizeOccurredAt(input), createdBy: normalizeUserId(context?.user), createdAt: Date.now(),
+    });
+  }
+
   async function createExpense(input, context = {}) {
     return consumer.createExpense(normalizeExpenseInput(input, context));
   }
@@ -488,6 +498,7 @@ function buildAdminFinancialAccountsService(consumer) {
   }
 
   return {
+    createReimbursement,
     listAccounts,
     createAccount,
     updateAccount,

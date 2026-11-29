@@ -1069,6 +1069,18 @@ async function initSchema() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS owner_reimbursements (
+      id SERIAL PRIMARY KEY,
+      reimbursement_expense_id INTEGER NOT NULL UNIQUE REFERENCES expenses(id),
+      source_expense_id INTEGER REFERENCES expenses(id),
+      source_allocation_id INTEGER,
+      source_contribution_id INTEGER REFERENCES owner_contributions(id),
+      CHECK ((source_expense_id IS NOT NULL AND source_allocation_id IS NOT NULL AND source_contribution_id IS NULL)
+          OR (source_expense_id IS NULL AND source_allocation_id IS NULL AND source_contribution_id IS NOT NULL))
+    );
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS financial_transfers (
       id SERIAL PRIMARY KEY,
       from_financial_account_id INTEGER NOT NULL REFERENCES financial_accounts(id),

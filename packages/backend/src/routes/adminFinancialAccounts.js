@@ -5,6 +5,7 @@ function createAdminFinancialAccountsRouter(controller) {
   router.get("/", controller.listAccounts);
   router.post("/", controller.createAccount);
   router.get("/operation-accounts", controller.listAccounts);
+  router.post("/reimbursements", controller.createReimbursement);
   router.get("/expenses", controller.listExpenses);
   router.post("/expenses", controller.createExpense);
   router.patch("/expenses/:id", controller.updateExpense);

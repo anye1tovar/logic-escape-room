@@ -56,6 +56,8 @@ type FinancialMovementRow = {
   status: string;
 };
 
+type Reimbursement = { id: number; amount: number; occurredAt: number; status: string };
+
 type ExpenseRow = {
   id: number;
   category: string;
@@ -71,7 +73,9 @@ type ExpenseRow = {
   allocation_source?: string | null;
   allocation_rule_id?: number | null;
   allocation_rule_name_snapshot?: string | null;
+  reimbursement_source?: { expenseId: number | null; contributionId: number | null } | null;
   allocations?: Array<{
+    id: number; reimbursements: Reimbursement[];
     sourceType: string;
     financialAccountId?: number | null;
     financialAccountName?: string | null;
@@ -87,6 +91,7 @@ type OwnerContributionRow = {
   financial_account_name: string | null;
   owner_name: string | null;
   contribution_kind: string;
+  reimbursements: Reimbursement[];
   amount: number | string;
   occurred_at: number | string;
   notes?: string | null;
@@ -307,6 +312,12 @@ export default function AdminFinancialAccounts({
   mode = "accounts",
 }: AdminFinancialAccountsProps) {
   const [rows, setRows] = useState<FinancialAccountRow[]>([]);
+  const [reimbursement, setReimbursement] = useState<{ sourceType: 'EXPENSE' | 'CONTRIBUTION'; sourceId: number; allocationId?: number; owner: string; pending: number } | null>(null);
+  const [reimbursementAccount, setReimbursementAccount] = useState('');
+  const [reimbursementAmount, setReimbursementAmount] = useState('');
+  const [reimbursementDate, setReimbursementDate] = useState('');
+  const [reimbursementError, setReimbursementError] = useState('');
+  const [reimbursementSaving, setReimbursementSaving] = useState(false);
   const [status, setStatus] = useState<
     | { type: "idle" }
     | { type: "loading" }
@@ -922,6 +933,24 @@ export default function AdminFinancialAccounts({
       Number(transferForm.amount || 0) > 0 &&
       transferForm.description.trim().length > 0
   );
+
+  function reimbursementDetails(sourceType: 'EXPENSE' | 'CONTRIBUTION', sourceId: number, allocationId: number | undefined, owner: string, amount: number | string, payments: Reimbursement[] = [], active: boolean) {
+    const paid = payments.reduce((sum, item) => sum + (item.status === "ACTIVE" ? Number(item.amount) : 0), 0), pending = Number(amount) - paid;
+    return <Stack spacing={0.5} sx={{ mt: 1 }}>
+      <Typography variant="caption">{owner}: {pending <= 0 ? 'Reembolsado' : paid ? 'Parcialmente reembolsado' : 'Pendiente'} ? Pagado {formatMoney(paid)} ? Pendiente {formatMoney(pending)}</Typography>
+      {payments.map(payment => <Typography variant="caption" key={payment.id}>Egreso #{payment.id} ? {formatDateTime(payment.occurredAt)} ? {formatMoney(payment.amount)} ? {payment.status === "ACTIVE" ? "Activo" : "Anulado"} {payment.status === "ACTIVE" && <Button size="small" color="error" onClick={() => void voidExpense(payment.id)}>Anular</Button>}</Typography>)}
+      {active && pending > 0 && <Button size="small" variant="outlined" onClick={() => { setReimbursement({ sourceType, sourceId, allocationId, owner, pending }); setReimbursementAmount(String(pending)); setReimbursementAccount(''); setReimbursementDate(''); setReimbursementError(''); }}>Registrar reembolso</Button>}
+    </Stack>;
+  }
+  async function saveReimbursement() {
+    if (!reimbursement || reimbursementSaving) return;
+    setReimbursementSaving(true); setReimbursementError('');
+    try {
+      await adminRequest('/api/admin/financial-accounts/reimbursements', { method: 'POST', body: { ...reimbursement, accountId: reimbursementAccount, amount: reimbursementAmount, occurredAt: reimbursementDate ? dateInputToTimestamp(reimbursementDate) : undefined } });
+      setReimbursement(null); await load(); await loadOperations(); setStatus({ type: 'success', message: 'Reembolso registrado.' });
+    } catch (err: unknown) { setReimbursementError(err instanceof Error ? err.message : 'No se pudo registrar el reembolso.'); }
+    finally { setReimbursementSaving(false); }
+  }
 
   return (
     <div className="admin-crud">
@@ -1685,7 +1714,7 @@ export default function AdminFinancialAccounts({
                       <Chip size="small" color="warning" label="Pendiente de regla" />
                     ) : null}
                   </TableCell>
-                  <TableCell>{expense.description}</TableCell>
+                  <TableCell>{expense.description}{expense.reimbursement_source && <Typography variant="caption" display="block">Origen: {expense.reimbursement_source.expenseId ? `egreso #${expense.reimbursement_source.expenseId}` : `aporte #${expense.reimbursement_source.contributionId}`}</Typography>}</TableCell>
                   <TableCell>{formatMoney(expense.total_amount)}</TableCell>
                   <TableCell>
                     {(expense.allocations || [])
@@ -1698,6 +1727,7 @@ export default function AdminFinancialAccounts({
                         ].join(" ")
                       )
                       .join(", ")}
+                    {(expense.allocations || []).filter(a => a.sourceType === 'OWNER_PERSONAL_FUNDS' && a.contributionKind === 'REIMBURSABLE').map(a => <div key={a.id}>{reimbursementDetails('EXPENSE', expense.id, a.id, a.ownerName || 'Propietario', a.amount, a.reimbursements, expense.status === 'ACTIVE')}</div>)}
                   </TableCell>
                   <TableCell>
                     {statusLabels[expense.status] || expense.status}
@@ -1707,7 +1737,7 @@ export default function AdminFinancialAccounts({
                       <Button
                         variant="outlined"
                         onClick={() => editExpense(expense)}
-                        disabled={expense.status !== "ACTIVE"}
+                        disabled={expense.status !== "ACTIVE" || !!expense.reimbursement_source}
                       >
                         Editar
                       </Button>
@@ -1908,7 +1938,7 @@ export default function AdminFinancialAccounts({
                       contribution.contribution_kind
                     )}
                   </TableCell>
-                  <TableCell>{formatMoney(contribution.amount)}</TableCell>
+                  <TableCell>{formatMoney(contribution.amount)}{contribution.contribution_kind === 'REIMBURSABLE' && reimbursementDetails('CONTRIBUTION', contribution.id, undefined, contribution.owner_name || 'Propietario', contribution.amount, contribution.reimbursements, contribution.status === 'ACTIVE')}</TableCell>
                   <TableCell>
                     {statusLabels[contribution.status] || contribution.status}
                   </TableCell>
@@ -2267,6 +2297,17 @@ export default function AdminFinancialAccounts({
         </DialogActions>
       </Dialog>
       ) : null}
+      <Dialog open={!!reimbursement} onClose={() => { if (!reimbursementSaving) setReimbursement(null); }} fullWidth maxWidth="sm">
+        <DialogTitle>Registrar reembolso</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+          <Typography>{reimbursement?.owner} ? Pendiente {formatMoney(reimbursement?.pending || 0)}</Typography>
+          {reimbursementError && <Alert severity="error">{reimbursementError}</Alert>}
+          <TextField select label="Cuenta de pago" value={reimbursementAccount} onChange={e => setReimbursementAccount(e.target.value)} fullWidth>
+            {rows.filter(a => a.active === true || a.active === 1 || a.active === '1').map(a => <MenuItem key={a.id} value={String(a.id)}>{a.name} ? {formatMoney(a.balance)}</MenuItem>)}
+          </TextField>
+          <TextField label="Valor" type="number" value={reimbursementAmount} onChange={e => setReimbursementAmount(e.target.value)} inputProps={{ min: 1, max: reimbursement?.pending, step: 1 }} />
+          <TextField label="Fecha" type="date" value={reimbursementDate} onChange={e => setReimbursementDate(e.target.value)} InputLabelProps={{ shrink: true }} helperText="Dejar vac?a para usar la fecha actual" />
+        </Stack></DialogContent><DialogActions><Button onClick={() => setReimbursement(null)} disabled={reimbursementSaving}>Cancelar</Button><Button variant="contained" onClick={() => void saveReimbursement()} disabled={reimbursementSaving || !reimbursementAccount || !Number.isInteger(Number(reimbursementAmount)) || Number(reimbursementAmount) <= 0 || Number(reimbursementAmount) > (reimbursement?.pending || 0)}>Registrar</Button></DialogActions>
+      </Dialog>
     </div>
   );
 }

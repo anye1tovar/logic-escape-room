@@ -405,6 +405,19 @@ async function createExpense(payload) {
   }
 }
 
+async function assertNoReimbursements(client, kind, id) {
+  const result = await client.query(`
+    SELECT 1 FROM owner_reimbursements r
+    JOIN expenses payment ON payment.id = r.reimbursement_expense_id
+    WHERE (r.reimbursement_expense_id = $2 AND $1 = 'expense')
+       OR (payment.status = 'ACTIVE' AND (($1 = 'expense' AND r.source_expense_id = $2)
+         OR ($1 = 'contribution' AND r.source_contribution_id = $2))) LIMIT 1`, [kind, id]);
+  if (result.rows.length) {
+    const err = new Error('Anula primero los reembolsos asociados; los pagos vinculados no se pueden editar.');
+    err.status = 409; throw err;
+  }
+}
+
 async function updateExpense(id, payload) {
   const client = await db.pool.connect();
   try {
@@ -424,6 +437,7 @@ async function updateExpense(id, payload) {
       err.status = 409;
       throw err;
     }
+    await assertNoReimbursements(client, "expense", id);
     payload = await resolveExpenseAllocation(client, payload, existing);
 
     await client.query(
@@ -584,6 +598,9 @@ async function voidExpense(id, payload) {
   const client = await db.pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT id FROM expenses WHERE id = $1 FOR UPDATE", [id]);
+    const linked = await client.query(`SELECT 1 FROM owner_reimbursements r JOIN expenses p ON p.id = r.reimbursement_expense_id WHERE p.status = 'ACTIVE' AND r.source_expense_id = $1 LIMIT 1`, [id]);
+    if (linked.rows.length) { const err = new Error('Anula primero los reembolsos asociados.'); err.status = 409; throw err; }
     const result = await client.query(
       "UPDATE expenses SET status = 'VOIDED' WHERE id = $1 AND status = 'ACTIVE' RETURNING *;",
       [id]
@@ -657,6 +674,7 @@ async function listExpenses(filters = {}) {
     `
       SELECT
         expense.*,
+        (SELECT json_build_object('expenseId', r.source_expense_id, 'contributionId', r.source_contribution_id) FROM owner_reimbursements r WHERE r.reimbursement_expense_id = expense.id) AS reimbursement_source,
         COALESCE(JSON_AGG(
           JSON_BUILD_OBJECT(
             'id', allocation.id,
@@ -665,7 +683,8 @@ async function listExpenses(filters = {}) {
             'financialAccountName', account.name,
             'ownerName', allocation.owner_name,
             'contributionKind', allocation.contribution_kind,
-            'amount', allocation.amount
+            'amount', allocation.amount,
+            'reimbursements', COALESCE((SELECT json_agg(json_build_object('id', p.id, 'amount', p.total_amount, 'occurredAt', p.occurred_at, 'status', p.status) ORDER BY p.occurred_at) FROM owner_reimbursements r JOIN expenses p ON p.id = r.reimbursement_expense_id WHERE r.source_allocation_id = allocation.id AND r.source_expense_id = expense.id), '[]'::json)
           )
           ORDER BY allocation.id
         ) FILTER (WHERE allocation.id IS NOT NULL), '[]'::json) AS allocations
@@ -789,6 +808,7 @@ async function updateOwnerContribution(id, payload) {
       err.status = 409;
       throw err;
     }
+    await assertNoReimbursements(client, "contribution", id);
     await client.query(
       "UPDATE financial_movements SET status = 'VOIDED' WHERE id = $1 AND status = 'ACTIVE';",
       [existing.financial_movement_id]
@@ -870,6 +890,9 @@ async function voidOwnerContribution(id, payload) {
   const client = await db.pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT id FROM owner_contributions WHERE id = $1 FOR UPDATE", [id]);
+    const linked = await client.query(`SELECT 1 FROM owner_reimbursements r JOIN expenses p ON p.id = r.reimbursement_expense_id WHERE p.status = 'ACTIVE' AND r.source_contribution_id = $1 LIMIT 1`, [id]);
+    if (linked.rows.length) { const err = new Error('Anula primero los reembolsos asociados.'); err.status = 409; throw err; }
     const result = await client.query(
       "UPDATE owner_contributions SET status = 'VOIDED' WHERE id = $1 AND status = 'ACTIVE' RETURNING *;",
       [id]
@@ -1168,10 +1191,39 @@ async function voidTransfer(id, payload) {
   }
 }
 
+async function createReimbursement(payload) {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const isExpense = payload.sourceType === 'EXPENSE';
+    const parent = await client.query(`SELECT * FROM ${isExpense ? 'expenses' : 'owner_contributions'} WHERE id = $1 FOR UPDATE`, [payload.sourceId]);
+    const source = parent.rows[0];
+    if (!source || source.status !== 'ACTIVE') { const err = new Error('El movimiento de origen no est? activo.'); err.status = 409; throw err; }
+    let allocation = source;
+    if (isExpense) {
+      const result = await client.query("SELECT * FROM expense_funding_allocations WHERE id = $1 AND expense_id = $2", [payload.allocationId, payload.sourceId]);
+      allocation = result.rows[0];
+    }
+    if (!allocation || allocation.contribution_kind !== 'REIMBURSABLE' || (isExpense && allocation.source_type !== 'OWNER_PERSONAL_FUNDS')) { const err = new Error('El origen no es reembolsable.'); err.status = 400; throw err; }
+    const paid = await client.query(`SELECT COALESCE(SUM(p.total_amount), 0) AS total FROM owner_reimbursements r JOIN expenses p ON p.id = r.reimbursement_expense_id WHERE p.status = 'ACTIVE' AND ${isExpense ? 'r.source_expense_id = $1 AND r.source_allocation_id = $2' : 'r.source_contribution_id = $1'}`, isExpense ? [payload.sourceId, payload.allocationId] : [payload.sourceId]);
+    if (payload.amount > Number(allocation.amount) - Number(paid.rows[0].total)) { const err = new Error('El valor supera el saldo pendiente.'); err.status = 409; throw err; }
+    await assertAccountCanSpend(client, payload.accountId, payload.amount);
+    const description = `Reembolso a ${allocation.owner_name} (${isExpense ? 'egreso' : 'aporte'} #${payload.sourceId})`;
+    const payment = await client.query(`INSERT INTO expenses (category, cost_center, allocation_mode, allocation_source, description, total_amount, occurred_at, created_by, created_at, status) VALUES ('OWNER_REIMBURSEMENT', 'ADMINISTRATION', 'DIRECT', 'DIRECT', $1, $2, $3, $4, $5, 'ACTIVE') RETURNING *`, [description, payload.amount, payload.occurredAt, payload.createdBy, payload.createdAt]);
+    const id = payment.rows[0].id;
+    const movement = await client.query(`INSERT INTO financial_movements (financial_account_id, type, amount, occurred_at, description, source_type, source_id, created_by, created_at, status) VALUES ($1, 'EXPENSE', $2, $3, $4, 'EXPENSE', $5, $6, $7, 'ACTIVE') RETURNING id`, [payload.accountId, -payload.amount, payload.occurredAt, description, String(id), payload.createdBy, payload.createdAt]);
+    await client.query(`INSERT INTO expense_funding_allocations (expense_id, source_type, financial_account_id, amount, financial_movement_id) VALUES ($1, 'FINANCIAL_ACCOUNT', $2, $3, $4)`, [id, payload.accountId, payload.amount, movement.rows[0].id]);
+    await client.query(`INSERT INTO owner_reimbursements (reimbursement_expense_id, source_expense_id, source_allocation_id, source_contribution_id) VALUES ($1, $2, $3, $4)`, [id, isExpense ? payload.sourceId : null, isExpense ? payload.allocationId : null, isExpense ? null : payload.sourceId]);
+    await createAuditEventWithClient(client, { entityType: 'EXPENSE', entityId: String(id), action: 'CREATE', metadata: { category: 'OWNER_REIMBURSEMENT', sourceType: payload.sourceType, sourceId: payload.sourceId, allocationId: payload.allocationId, totalAmount: payload.amount }, createdBy: payload.createdBy, createdAt: payload.createdAt });
+    await client.query('COMMIT'); return payment.rows[0];
+  } catch (err) { await client.query('ROLLBACK'); throw err; } finally { client.release(); }
+}
+
 async function listOwnerContributions() {
   const result = await db.query(
     `
-      SELECT contribution.*, account.name AS financial_account_name
+      SELECT contribution.*, account.name AS financial_account_name,
+        COALESCE((SELECT json_agg(json_build_object('id', p.id, 'amount', p.total_amount, 'occurredAt', p.occurred_at, 'status', p.status) ORDER BY p.occurred_at) FROM owner_reimbursements r JOIN expenses p ON p.id = r.reimbursement_expense_id WHERE r.source_contribution_id = contribution.id), '[]'::json) AS reimbursements
       FROM owner_contributions contribution
       LEFT JOIN financial_accounts account ON account.id = contribution.financial_account_id
       ORDER BY contribution.occurred_at DESC, contribution.id DESC
@@ -1262,6 +1314,7 @@ async function createAuditEventWithClient(client, payload) {
 
 module.exports = async function initConsumer() {
   return {
+    createReimbursement,
     listAccounts,
     getAccountById,
     createAccount,
