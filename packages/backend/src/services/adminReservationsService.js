@@ -1,3 +1,4 @@
+const { normalizeWhatsAppUsername } = require("./whatsappContact");
 function buildAdminReservationsService(consumer, deps = {}) {
   const bookingService = deps.bookingService;
   const roomsService = deps.roomsService;
@@ -411,6 +412,7 @@ function buildAdminReservationsService(consumer, deps = {}) {
       firstName: normalizeText(input?.firstName ?? input?.first_name, { allowEmpty: true }),
       lastName: normalizeText(input?.lastName ?? input?.last_name, { allowEmpty: true }),
       phone: input?.phone != null ? String(input.phone) : null,
+      whatsappUsername: input?.whatsappUsername === undefined ? existing.whatsapp_username : normalizeWhatsAppUsername(input.whatsappUsername),
       players: normalizeInt(input?.players),
       notes: input?.notes != null ? String(input.notes) : null,
       total: input?.total == null || input?.total === "" ? null : Number(input.total),
@@ -425,6 +427,10 @@ function buildAdminReservationsService(consumer, deps = {}) {
         existing.reprogrammed ?? existing.is_reprogrammed ?? false
       ),
     };
+
+    if (payload.whatsappUsername && payload.phone) {
+      const err = new Error('Indica un número o un nombre de usuario de WhatsApp'); err.status = 400; throw err;
+    }
 
     if (!payload.roomId) {
       const err = new Error("roomId is required");

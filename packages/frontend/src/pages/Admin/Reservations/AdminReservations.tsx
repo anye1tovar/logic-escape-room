@@ -52,6 +52,7 @@ type ReservationRow = {
   first_name: string;
   last_name: string;
   phone: string | null;
+  whatsapp_username: string | null;
   players: number;
   notes: string | null;
   total: number | null;
@@ -592,6 +593,7 @@ export default function AdminReservations() {
           firstName: row.first_name,
           lastName: row.last_name,
           phone: row.phone,
+          whatsappUsername: row.whatsapp_username,
           players: row.players,
           notes: row.notes,
           total: row.total,
@@ -1091,20 +1093,12 @@ export default function AdminReservations() {
                       </TableCell>
                       <TableCell>
                         <Stack spacing={1}>
-                          <TextField
-                            value={r.phone ?? ""}
-                            onChange={(e) =>
-                              setRows((prev) =>
-                                prev.map((x) =>
-                                  x.id === r.id
-                                    ? { ...x, phone: e.target.value || null }
-                                    : x
-                                )
-                              )
-                            }
-                            size="small"
-                            placeholder="teléfono"
-                          />
+                          <TextField select label="Tipo de WhatsApp" size="small" value={r.whatsapp_username != null ? "username" : "phone"}
+                            onChange={(e) => setRows(prev => prev.map(x => x.id === r.id ? { ...x, phone: null, whatsapp_username: e.target.value === "username" ? "" : null } : x))}>
+                            <MenuItem value="phone">Número</MenuItem><MenuItem value="username">Usuario</MenuItem>
+                          </TextField>
+                          <TextField size="small" label={r.whatsapp_username != null ? "Usuario" : "Número"} value={r.whatsapp_username != null ? r.whatsapp_username : (r.phone ?? "")}
+                            onChange={(e) => setRows(prev => prev.map(x => x.id === r.id ? (x.whatsapp_username != null ? { ...x, whatsapp_username: e.target.value } : { ...x, phone: e.target.value || null }) : x))} />
                         </Stack>
                       </TableCell>
                       <TableCell>

@@ -59,13 +59,13 @@ function buildAdminReservationsController(service) {
       const reservations = await service.listAllReservations();
       const rooms = await service.listRooms();
       const roomNames = new Map((rooms || []).map((room) => [Number(room.id), room.name]));
-      const headers = ["#", "Fecha y Hora", "Sala", "Cliente", "Teléfono", "Pax", "Total", "Notas", "Estado", "Tiempo (mm:ss.hh)"];
+      const headers = ["#", "Fecha y Hora", "Sala", "Cliente", "WhatsApp", "Pax", "Total", "Notas", "Estado", "Tiempo (mm:ss.hh)"];
       const rows = (reservations || []).map((r) => [
         r.id,
         `${r.date || ""} ${String(r.start_time || "").slice(0, 5)}`.trim(),
         roomNames.get(Number(r.room_id)) || `Room #${r.room_id}`,
         [r.first_name, r.last_name, r.consult_code].filter(Boolean).join(" "),
-        r.phone || "",
+        r.phone || (r.whatsapp_username ? `@${r.whatsapp_username}` : ""),
         r.players,
         [`Total ${r.total == null ? "" : r.total}`, `Pagado ${r.total_paid || 0}`, `Pendiente ${r.pending_amount || 0}`].join(" | "),
         r.notes || "",

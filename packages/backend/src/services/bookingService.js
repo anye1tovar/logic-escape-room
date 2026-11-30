@@ -1,3 +1,4 @@
+const { normalizeWhatsAppUsername } = require("./whatsappContact");
 const crypto = require("crypto");
 
 /**
@@ -379,6 +380,7 @@ function buildBookingService(consumer, deps = {}) {
       endTime,
       attendees,
       whatsapp,
+      whatsappUsername,
       notes,
       isFirstTime,
     } = data;
@@ -574,6 +576,13 @@ function buildBookingService(consumer, deps = {}) {
         ? lastName.trim()
         : nameParts.lastName;
 
+    const safeWhatsappUsername = normalizeWhatsAppUsername(whatsappUsername);
+    if (safeWhatsappUsername && whatsapp) {
+      const err = new Error('Indica un número o un nombre de usuario de WhatsApp');
+      err.status = 400;
+      throw err;
+    }
+
     const safeNotes =
       typeof notes === "string" && notes.trim() ? notes.trim() : null;
     const tracking = data?.tracking && typeof data.tracking === "object"
@@ -595,7 +604,8 @@ function buildBookingService(consumer, deps = {}) {
           firstName: safeFirstName,
           lastName: safeLastName,
           name: fullName,
-          whatsapp,
+          whatsapp: safeWhatsappUsername ? null : whatsapp,
+          whatsappUsername: safeWhatsappUsername || null,
           date: requestedDate,
           roomId: resolvedRoomDbId,
           time: startIso,
@@ -634,7 +644,7 @@ function buildBookingService(consumer, deps = {}) {
           time: startIso,
           firstName: safeFirstName,
           lastName: safeLastName,
-          phone: whatsapp,
+          phone: safeWhatsappUsername ? null : whatsapp,
         });
         return { ...booking, reservationCode: booking.consultCode };
       } catch (err) {

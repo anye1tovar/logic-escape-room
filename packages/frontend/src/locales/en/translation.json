@@ -449,6 +449,13 @@
         "numberLabel": "Number",
         "helper": "We'll use this number to message you on WhatsApp if needed."
       },
+      "contact": {
+        "title": "WhatsApp account",
+        "phone": "Phone number",
+        "username": "Username",
+        "usernameLabel": "Username",
+        "usernameHelper": "We will use your username to contact you on WhatsApp if needed."
+      },
       "firstTime": {
         "question": "Is this your first time at Logic Escape Room?",
         "aria": "First time at Logic Escape Room",
@@ -465,6 +472,8 @@
         "suffix": "."
       },
       "validation": {
+        "usernameRequired": "A WhatsApp username is required.",
+        "usernameInvalid": "Use letters, numbers, periods or underscores and include at least one letter.",
         "fullNameRequired": "Full name is required.",
         "dialCodeRequired": "Dial code is required.",
         "phoneDigitsOnly": "Phone number must contain only digits.",

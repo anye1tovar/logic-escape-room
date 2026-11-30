@@ -99,6 +99,10 @@ async function initSchema() {
   `);
 
   await pool.query(`
+    ALTER TABLE reservations ADD COLUMN IF NOT EXISTS whatsapp_username TEXT;
+  `);
+
+  await pool.query(`
     ALTER TABLE reservations
     ADD COLUMN IF NOT EXISTS created_at BIGINT;
   `);

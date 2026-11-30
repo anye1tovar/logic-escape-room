@@ -13,6 +13,7 @@ const RESERVATION_FIELDS = `
   first_name,
   last_name,
   phone,
+  whatsapp_username,
   players,
   notes,
   total,
@@ -90,8 +91,10 @@ function buildWhere(filters) {
     params.push(q);
     const thirdIndex = params.length + 1;
     params.push(q);
+    const usernameIndex = params.length + 1;
+    params.push(`%${search.replace(/^@/, "").toLowerCase()}%`);
     where.push(
-      `(LOWER(first_name || ' ' || last_name) LIKE $${firstIndex} OR LOWER(phone) LIKE $${secondIndex} OR LOWER(consult_code) LIKE $${thirdIndex})`
+      `(LOWER(first_name || ' ' || last_name) LIKE $${firstIndex} OR LOWER(phone) LIKE $${secondIndex} OR LOWER(whatsapp_username) LIKE $${usernameIndex} OR LOWER(consult_code) LIKE $${thirdIndex})`
     );
   }
 
@@ -160,7 +163,8 @@ async function updateReservation(id, payload) {
          status = $15,
          is_first_time = $16,
          reservation_source = $17,
-         reprogrammed = $18
+         reprogrammed = $18,
+         whatsapp_username = $20
      WHERE id = $19;`,
     [
       payload.roomId,
@@ -182,6 +186,7 @@ async function updateReservation(id, payload) {
       payload.reservationSource,
       payload.reprogrammed,
       id,
+      payload.whatsappUsername,
     ]
   );
   return { changes: result.rowCount };

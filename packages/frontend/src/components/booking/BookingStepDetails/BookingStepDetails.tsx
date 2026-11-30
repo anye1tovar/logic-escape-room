@@ -11,6 +11,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import PhoneAndroidIcon from "@mui/icons-material/PhoneAndroid";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as yup from "yup";
@@ -32,8 +33,10 @@ type CountryDialCode = {
 
 export type BookingDetailsFormValues = {
   fullName: string;
+  contactType: "phone" | "username";
   dialCode: string;
   phone: string;
+  username: string;
   notes: string;
   isFirstTime: boolean | null;
 };
@@ -53,15 +56,16 @@ export default function BookingStepDetails({
           .string()
           .trim()
           .required(t("booking.details.validation.fullNameRequired")),
-        dialCode: yup
-          .string()
-          .trim()
-          .required(t("booking.details.validation.dialCodeRequired")),
-        phone: yup
-          .string()
-          .trim()
-          .matches(/^\d+$/, t("booking.details.validation.phoneDigitsOnly"))
-          .required(t("booking.details.validation.phoneRequired")),
+        contactType: yup.string().oneOf(["phone", "username"]).required(),
+        dialCode: yup.string().when("contactType", {
+          is: "phone", then: (schema) => schema.trim().required(t("booking.details.validation.dialCodeRequired")),
+        }),
+        phone: yup.string().when("contactType", {
+          is: "phone", then: (schema) => schema.trim().matches(/^\d+$/, t("booking.details.validation.phoneDigitsOnly")).required(t("booking.details.validation.phoneRequired")),
+        }),
+        username: yup.string().when("contactType", {
+          is: "username", then: (schema) => schema.trim().required(t("booking.details.validation.usernameRequired")).matches(/^@?(?=.*[a-zA-Z])[a-zA-Z0-9._]{1,64}$/, t("booking.details.validation.usernameInvalid")),
+        }),
         notes: yup.string().trim().notRequired(),
         isFirstTime: yup
           .boolean()
@@ -73,6 +77,8 @@ export default function BookingStepDetails({
 
   const [values, setValues] = useState<BookingDetailsFormValues>({
     fullName: "",
+    contactType: "phone",
+    username: "",
     dialCode: "+57",
     phone: "",
     notes: "",
@@ -159,6 +165,7 @@ export default function BookingStepDetails({
               fullName: true,
               dialCode: true,
               phone: true,
+              username: true,
               notes: true,
               isFirstTime: true,
             });
@@ -190,6 +197,17 @@ export default function BookingStepDetails({
               />
             </Grid>
             <Grid item xs={12} md={6}>
+              <Typography variant="subtitle2" sx={{ mb: 1, color: "rgba(255,255,255,0.9)" }}>{t("booking.details.contact.title")}</Typography>
+              <Box role="group" aria-label={t("booking.details.contact.title")} sx={{ display: "flex", gap: 1, mb: 1.5, flexWrap: "wrap" }}>
+                {(["phone", "username"] as const).map((type) => (
+                  <MuiButton key={type} type="button" aria-pressed={values.contactType === type}
+                    onClick={() => { setValues(prev => ({ ...prev, contactType: type })); setErrors({}); setTouched(prev => ({ ...prev, phone: false, username: false, dialCode: false })); }}
+                    variant="outlined" sx={{ borderRadius: "999px", textTransform: "none", color: "#fff", borderColor: values.contactType === type ? "#cbabff" : "rgba(255,255,255,0.2)", background: values.contactType === type ? "rgba(203,171,255,0.18)" : "transparent", fontWeight: 700 }}>
+                    {type === "phone" ? <PhoneAndroidIcon fontSize="small" sx={{ mr: 0.5 }} /> : "@ "}{t(`booking.details.contact.${type}`)}
+                  </MuiButton>
+                ))}
+              </Box>
+              {values.contactType === "phone" ? (
               <Box
                 className="booking-form__phone"
                 aria-label={t("booking.details.phone.aria")}
@@ -265,9 +283,13 @@ export default function BookingStepDetails({
                 />
               </Box>
 
-              <Typography variant="caption">
-                {t("booking.details.phone.helper")}
-              </Typography>
+              ) : (
+                <TextField label={t("booking.details.contact.usernameLabel")} placeholder="@usuario" fullWidth variant="outlined" value={values.username}
+                  onChange={(event) => setValues(prev => ({ ...prev, username: event.target.value }))}
+                  onBlur={() => { setTouched(prev => ({ ...prev, username: true })); void validateField("username"); }}
+                  error={Boolean(touched.username && errors.username)} helperText={touched.username ? errors.username : undefined} InputLabelProps={{ sx: labelSx }} sx={fieldSx} />
+              )}
+              <Typography variant="caption">{values.contactType === "phone" ? t("booking.details.phone.helper") : t("booking.details.contact.usernameHelper")}</Typography>
             </Grid>
 
             <Grid item xs={12} md={6}>

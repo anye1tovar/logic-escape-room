@@ -292,7 +292,7 @@ export default function BookingStepSummary({
             setSubmitError(null);
             setIsSubmitting(true);
             try {
-              const whatsapp = `${details.dialCode}${details.phone}`;
+              const whatsapp = details.contactType === "phone" ? `${details.dialCode}${details.phone}` : null;
               const { firstName, lastName } = splitName(details.fullName);
               const leadEventId = generateMetaEventId("lead");
               const scheduleEventId = generateMetaEventId("schedule");
@@ -301,6 +301,7 @@ export default function BookingStepSummary({
                 firstName,
                 lastName,
                 whatsapp,
+                whatsappUsername: details.contactType === "username" ? details.username.trim().replace(/^@/, "") : null,
                 date: selection.date,
                 roomId: selection.roomId,
                 time: selection.slotStart,
