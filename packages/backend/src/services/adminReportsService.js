@@ -248,7 +248,9 @@ function buildAdminReportsService(consumer) {
     let rows = [];
 
     if (exportType === "financial_movements") {
-      rows = await consumer.listFinancialMovements(filters);
+      // PostgreSQL treats LIMIT NULL as unbounded. Exports must not inherit
+      // the paginated report's default limit or requested page.
+      rows = await consumer.listFinancialMovements({ ...filters, limit: null, offset: 0 });
       headers = [
         { label: "Fecha", value: (row) => formatDateTimeParts(row.occurred_at).date },
         { label: "Hora", value: (row) => formatDateTimeParts(row.occurred_at).time },
