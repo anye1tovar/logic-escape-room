@@ -269,6 +269,12 @@ async function createExpense(payload) {
   try {
     await client.query("BEGIN");
     payload = await resolveExpenseAllocation(client, payload);
+    if (payload.category === 'EVENT_SETTLEMENT' && !payload.eventId) { const e = new Error('Selecciona el evento'); e.status = 400; throw e; }
+    if (payload.eventId) {
+      if (payload.category === 'OWNER_REIMBURSEMENT') { const e = new Error('Un reembolso a propietario no se puede asociar a un evento'); e.status = 400; throw e; }
+      if (payload.allocations.some(a => a.sourceType !== 'FINANCIAL_ACCOUNT')) { const e = new Error('El egreso del evento debe salir de cuentas de Logic'); e.status = 400; throw e; }
+      await require('../services/eventBalance').assertAvailable(client, payload.eventId, payload.totalAmount);
+    }
     const expenseResult = await client.query(
       `
         INSERT INTO expenses (
@@ -283,13 +289,14 @@ async function createExpense(payload) {
           allocation_rule_name_snapshot,
           description,
           total_amount,
+          event_id,
           occurred_at,
           notes,
           created_by,
           created_at,
           status
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'ACTIVE')
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $16, $12, $13, $14, $15, 'ACTIVE')
         RETURNING *;
       `,
       [
@@ -308,6 +315,7 @@ async function createExpense(payload) {
         payload.notes,
         payload.createdBy,
         payload.createdAt,
+        payload.eventId,
       ]
     );
     const expense = expenseResult.rows[0];
@@ -437,6 +445,23 @@ async function updateExpense(id, payload) {
       err.status = 409;
       throw err;
     }
+    if (payload.category === 'EVENT_SETTLEMENT' && !payload.eventId) { const e = new Error('Selecciona el evento'); e.status = 400; throw e; }
+    if (payload.eventId) {
+      if (payload.category === 'OWNER_REIMBURSEMENT' || payload.allocations.some(a => a.sourceType !== 'FINANCIAL_ACCOUNT')) { const e = new Error('El egreso del evento debe salir de cuentas de Logic'); e.status = 400; throw e; }
+    }
+    if (existing.event_id || payload.eventId) {
+      const eventBalance = require('../services/eventBalance');
+      const oldId = Number(existing.event_id || 0), newId = Number(payload.eventId || 0);
+      const locked = new Map();
+      for (const eventId of [...new Set([oldId, newId].filter(Boolean))].sort((a, b) => a - b)) {
+        locked.set(eventId, await eventBalance.lockEvent(client, eventId));
+      }
+      if (oldId && !locked.get(oldId).active) { const e = new Error('El evento está cerrado'); e.status = 409; throw e; }
+      if (newId) {
+        const settlement = await eventBalance.balance(client, newId);
+        require('../services/eventSettlement').assertEventCanUpdateExpense(locked.get(newId), settlement, oldId === newId ? existing.total_amount : 0, payload.totalAmount);
+      }
+    }
     await assertNoReimbursements(client, "expense", id);
     payload = await resolveExpenseAllocation(client, payload, existing);
 
@@ -465,7 +490,7 @@ async function updateExpense(id, payload) {
             allocation_rule_id = $8,
             allocation_rule_name_snapshot = $9,
             description = $10, total_amount = $11,
-            occurred_at = $12, notes = $13
+            occurred_at = $12, notes = $13, event_id = $15
         WHERE id = $14
         RETURNING *;
       `,
@@ -484,6 +509,7 @@ async function updateExpense(id, payload) {
         payload.occurredAt,
         payload.notes,
         id,
+        payload.eventId,
       ]
     );
     const expense = expenseResult.rows[0];
@@ -578,6 +604,8 @@ async function updateExpense(id, payload) {
           allocationRuleId: payload.allocationRuleId,
         },
         totalAmount: payload.totalAmount,
+        previousEventId: existing.event_id,
+        eventId: payload.eventId,
         allocationCount: payload.allocations.length,
       },
       createdBy: payload.createdBy,
@@ -598,7 +626,8 @@ async function voidExpense(id, payload) {
   const client = await db.pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT id FROM expenses WHERE id = $1 FOR UPDATE", [id]);
+    const lockedExpense = await client.query("SELECT id,event_id FROM expenses WHERE id = $1 FOR UPDATE", [id]);
+    if (lockedExpense.rows[0]?.event_id) await require('../services/eventBalance').lockEvent(client, lockedExpense.rows[0].event_id);
     const linked = await client.query(`SELECT 1 FROM owner_reimbursements r JOIN expenses p ON p.id = r.reimbursement_expense_id WHERE p.status = 'ACTIVE' AND r.source_expense_id = $1 LIMIT 1`, [id]);
     if (linked.rows.length) { const err = new Error('Anula primero los reembolsos asociados.'); err.status = 409; throw err; }
     const result = await client.query(

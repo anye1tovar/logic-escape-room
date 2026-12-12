@@ -482,18 +482,19 @@ function buildAdminVisitAccountsService(consumer) {
       throw serviceError("Payment exceeds visit pending amount", 409);
     }
 
-    const financialAccountId = normalizePositiveInt(
+    const eventId = input?.eventId ? normalizePositiveInt(input.eventId, 'eventId') : null;
+    const financialAccountId = eventId ? null : normalizePositiveInt(
       input?.financialAccountId ?? input?.financial_account_id,
       "financialAccountId"
     );
-    const account = await consumer.getFinancialAccountForPayment(
+    const account = eventId ? null : await consumer.getFinancialAccountForPayment(
       financialAccountId
     );
-    if (!account) throw serviceError("Financial account not found", 404);
+    if (!eventId && !account) throw serviceError("Financial account not found", 404);
     if (
-      !isActiveBoolean(account.active) ||
+      !eventId && (!isActiveBoolean(account.active) ||
       !isActiveBoolean(account.available_for_customer_payments)
-    ) {
+      )) {
       throw serviceError(
         "Financial account is not available for customer payments",
         409
@@ -506,6 +507,7 @@ function buildAdminVisitAccountsService(consumer) {
       visitAccountId,
       amount,
       financialAccountId,
+      eventId,
       paidAt: normalizeTimestamp(input?.paidAt ?? input?.paid_at, createdAt),
       notes: normalizeText(input?.notes),
       createdBy: normalizeUserId(context?.user),

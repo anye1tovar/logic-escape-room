@@ -435,6 +435,7 @@ async function start() {
     adminOrGameMasterAuth,
     adminVisitAccountsRouter,
   );
+  app.use('/api/admin/events', adminOrGameMasterAuth, require('./routes/adminEvents'));
   app.use(
     "/api/admin/inventory-purchases",
     adminOrGameMasterAuth,

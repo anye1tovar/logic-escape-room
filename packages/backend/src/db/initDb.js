@@ -1145,6 +1145,28 @@ async function initSchema() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS cultural_events (
+      id SERIAL PRIMARY KEY, name TEXT NOT NULL, event_date TEXT NOT NULL,
+      notes TEXT, active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at BIGINT NOT NULL, created_by INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS event_incomes (
+      id SERIAL PRIMARY KEY, event_id INTEGER NOT NULL REFERENCES cultural_events(id),
+      financial_account_id INTEGER NOT NULL REFERENCES financial_accounts(id),
+      financial_movement_id INTEGER NOT NULL REFERENCES financial_movements(id),
+      amount INTEGER NOT NULL CHECK (amount > 0), occurred_at BIGINT NOT NULL,
+      concept TEXT NOT NULL, created_at BIGINT NOT NULL, created_by INTEGER,
+      status TEXT NOT NULL DEFAULT 'ACTIVE', voided_at BIGINT, voided_by INTEGER, void_reason TEXT
+    );
+    ALTER TABLE visit_payments ALTER COLUMN financial_account_id DROP NOT NULL;
+    ALTER TABLE visit_payments ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES cultural_events(id);
+    ALTER TABLE expenses ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES cultural_events(id);
+    CREATE INDEX IF NOT EXISTS event_incomes_event_idx ON event_incomes(event_id, status);
+    CREATE INDEX IF NOT EXISTS visit_payments_event_idx ON visit_payments(event_id, status);
+    CREATE INDEX IF NOT EXISTS expenses_event_idx ON expenses(event_id, status);
+  `);
+
+  await pool.query(`
     SELECT setval(
       pg_get_serial_sequence('cafeteria_products', 'id'),
       COALESCE((SELECT MAX(id) FROM cafeteria_products), 1),

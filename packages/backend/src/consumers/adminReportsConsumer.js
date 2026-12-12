@@ -48,7 +48,7 @@ async function getDashboard(range) {
     db.query(
       `
         SELECT
-          COALESCE(SUM(amount) FILTER (WHERE type = 'INCOME'), 0)::INTEGER AS operational_income,
+          (COALESCE(SUM(amount) FILTER (WHERE type = 'INCOME' AND COALESCE(source_type, '') <> 'EVENT_INCOME'), 0) + COALESCE((SELECT SUM(amount) FROM visit_payments WHERE event_id IS NOT NULL AND status = 'CONFIRMED' AND paid_at >= $2 AND paid_at <= $3), 0))::INTEGER AS operational_income,
           COALESCE(SUM(ABS(amount)) FILTER (WHERE type = 'EXPENSE'), 0)::INTEGER AS expenses_total,
           COALESCE(SUM(amount) FILTER (WHERE type = 'OWNER_CONTRIBUTION'), 0)::INTEGER AS owner_contributions_total,
           COALESCE(SUM(amount) FILTER (WHERE type = 'TRANSFER_IN'), 0)::INTEGER AS transfer_in_total,

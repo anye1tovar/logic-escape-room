@@ -1,0 +1,24 @@
+.event-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+
+  &__card {
+    min-width: 0;
+    padding: 12px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 4px solid #7589f7;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+
+    &--income, &--balance { border-left-color: #67c676; }
+    &--cost { border-left-color: #efbb3d; }
+    &--expense { border-left-color: #ef7b87; }
+  }
+
+  &__label { color: rgba(255, 255, 255, 0.7); font-size: 0.875rem; }
+  &__value { margin-top: 4px; font-size: 1.25rem; font-weight: 900; overflow-wrap: anywhere; }
+
+  @media (max-width: 900px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 400px) { grid-template-columns: 1fr; }
+}

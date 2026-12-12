@@ -24,6 +24,7 @@ import {
   TablePagination,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import "../adminCrud.scss";
@@ -60,6 +61,7 @@ type Reimbursement = { id: number; amount: number; occurredAt: number; status: s
 
 type ExpenseRow = {
   id: number;
+  event_id?: number | null;
   category: string;
   description: string;
   total_amount: number | string;
@@ -192,6 +194,7 @@ const expenseCategories = [
   { value: "MARKETING", label: "Mercadeo" },
   { value: "COMMISSIONS", label: "Comisiones" },
   { value: "OWNER_REIMBURSEMENT", label: "Reembolso a propietario" },
+  { value: "EVENT_SETTLEMENT", label: "Pago a organizador de evento" },
   { value: "TAXES", label: "Impuestos" },
   { value: "OTHER", label: "Otro" },
 ];
@@ -345,6 +348,9 @@ export default function AdminFinancialAccounts({
     "idle" | "loading" | "error"
   >("idle");
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
+  const [events, setEvents] = useState<Array<{id:number; name:string; balance:number; active:boolean}>>([]);
+  const [expenseEventId, setExpenseEventId] = useState('');
+  const [isEventExpense, setIsEventExpense] = useState(false);
   const expenseFormPanelRef = useRef<HTMLDivElement>(null);
   const [expenseTotal, setExpenseTotal] = useState(0);
   const [expensePage, setExpensePage] = useState(0);
@@ -466,6 +472,7 @@ export default function AdminFinancialAccounts({
   useEffect(() => {
     void load();
     if (mode === "movements") void loadOperations();
+    if (mode === "movements") void adminRequest<Array<{id:number; name:string; balance:number; active:boolean}>>('/api/admin/events').then(setEvents).catch(() => setStatus({type:'error',message:'No se pudieron cargar los eventos.'}));
   }, [mode]);
 
   async function create() {
@@ -563,6 +570,8 @@ export default function AdminFinancialAccounts({
 
   function resetExpenseForm() {
     setEditingExpenseId(null);
+    setExpenseEventId('');
+    setIsEventExpense(false);
     setExpenseForm({
       category: "SUPPLIES",
       costCenter: "CAFETERIA",
@@ -650,6 +659,7 @@ export default function AdminFinancialAccounts({
           : null,
       description: expenseForm.description,
       totalAmount,
+      eventId: isEventExpense ? Number(expenseEventId) : null,
       allocations,
       occurredAt: expenseForm.occurredAt
         ? dateInputToTimestamp(expenseForm.occurredAt)
@@ -658,6 +668,10 @@ export default function AdminFinancialAccounts({
   }
 
   async function saveExpense() {
+    if ((isEventExpense && !expenseEventId) || (expenseForm.category === 'EVENT_SETTLEMENT' && !isEventExpense)) {
+      setStatus({type:'error',message:'Selecciona el evento para este egreso.'});
+      return;
+    }
     setStatus({ type: "loading" });
     try {
       await adminRequest(
@@ -678,6 +692,7 @@ export default function AdminFinancialAccounts({
       });
       await load();
       await loadOperations();
+      void adminRequest<Array<{id:number; name:string; balance:number; active:boolean}>>('/api/admin/events').then(setEvents).catch(() => setStatus({type:'error',message:'No se pudieron actualizar los eventos.'}));
     } catch (err: unknown) {
       setStatus({
         type: "error",
@@ -687,6 +702,8 @@ export default function AdminFinancialAccounts({
   }
 
   function editExpense(expense: ExpenseRow) {
+    setIsEventExpense(Boolean(expense.event_id));
+    setExpenseEventId(expense.event_id ? String(expense.event_id) : '');
     const logicAllocation = (expense.allocations || []).find(
       (allocation) => allocation.sourceType === "FINANCIAL_ACCOUNT"
     );
@@ -1491,10 +1508,16 @@ export default function AdminFinancialAccounts({
             <div />
           </div>
 
+          <FormControlLabel control={<Checkbox checked={isEventExpense} onChange={e => { setIsEventExpense(e.target.checked); setExpenseEventId(''); if (e.target.checked) setExpenseForm(s => ({...s, splitFunding:false})); }} />} label="Este egreso corresponde a un evento" />
+          {isEventExpense && <TextField select label="Evento" value={expenseEventId} onChange={e => setExpenseEventId(e.target.value)} fullWidth>{events.filter(event => event.active || String(event.id) === expenseEventId).map(event => <MenuItem key={event.id} value={String(event.id)}>{event.name} · saldo {formatMoney(event.balance)}{event.active ? '' : ' · Cerrado'}</MenuItem>)}</TextField>}
+          {isEventExpense && editingExpenseId && events.find(event => String(event.id) === expenseEventId)?.active === false && <Typography variant="caption">Reabre el evento para editar este egreso.</Typography>}
+          {isEventExpense && <Typography variant="caption">Para entregar el saldo a los organizadores, elige la categoría «Pago a organizador de evento».</Typography>}
+
           <FormControlLabel
             control={
               <Checkbox
                 checked={expenseForm.splitFunding}
+                disabled={isEventExpense}
                 onChange={(e) =>
                   setExpenseForm((s) => ({
                     ...s,
@@ -1576,7 +1599,7 @@ export default function AdminFinancialAccounts({
             <Button
               variant="contained"
               onClick={() => void saveExpense()}
-              disabled={status.type === "loading" || !canCreateExpense}
+              disabled={status.type === "loading" || !canCreateExpense || Boolean(editingExpenseId && isEventExpense && events.find(event => String(event.id) === expenseEventId)?.active === false)}
             >
               {editingExpenseId ? "Guardar egreso" : "Registrar egreso"}
             </Button>
@@ -1734,13 +1757,14 @@ export default function AdminFinancialAccounts({
                   </TableCell>
                   <TableCell className="admin-crud__cell--nowrap">
                     <Stack direction="row" spacing={1}>
-                      <Button
+                      <Tooltip title={expense.event_id && events.find(event => event.id === Number(expense.event_id))?.active === false ? 'Reabre el evento para editar este egreso.' : ''}>
+                      <span><Button
                         variant="outlined"
                         onClick={() => editExpense(expense)}
-                        disabled={expense.status !== "ACTIVE" || !!expense.reimbursement_source}
+                        disabled={expense.status !== "ACTIVE" || !!expense.reimbursement_source || Boolean(expense.event_id && events.find(event => event.id === Number(expense.event_id))?.active === false)}
                       >
                         Editar
-                      </Button>
+                      </Button></span></Tooltip>
                       <Button
                         color="error"
                         variant="outlined"

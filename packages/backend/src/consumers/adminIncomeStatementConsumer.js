@@ -69,7 +69,7 @@ async function getIncomeStatement(filters) {
           SELECT
             COALESCE(SUM(amount) FILTER (
               WHERE type = 'INCOME'
-                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT')
+                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT', 'EVENT_INCOME')
             ), 0)::INTEGER AS other_income,
             COALESCE(SUM(amount) FILTER (WHERE type = 'ADJUSTMENT'), 0)::INTEGER AS adjustments,
             COALESCE(SUM(amount) FILTER (WHERE type = 'OWNER_CONTRIBUTION'), 0)::INTEGER AS owner_contributions,
@@ -128,7 +128,7 @@ async function getIncomeStatement(filters) {
             ), 0)::INTEGER AS owner_reimbursements
           FROM expenses
           WHERE status = 'ACTIVE'
-            AND category <> 'OWNER_REIMBURSEMENT'
+            AND category NOT IN ('OWNER_REIMBURSEMENT', 'EVENT_SETTLEMENT')
             AND occurred_at >= $1 AND occurred_at <= $2;
         `,
         values,
@@ -218,7 +218,7 @@ async function getIncomeStatement(filters) {
             UNION ALL
             SELECT occurred_at, 0, 0,
               CASE WHEN type = 'INCOME'
-                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT')
+                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT', 'EVENT_INCOME')
                 THEN amount ELSE 0 END,
               0, 0, 0, 0, 0,
               CASE WHEN type = 'ADJUSTMENT' THEN amount ELSE 0 END
@@ -240,7 +240,7 @@ async function getIncomeStatement(filters) {
               total_amount, 0
             FROM expenses
             WHERE status = 'ACTIVE'
-              AND category <> 'OWNER_REIMBURSEMENT'
+              AND category NOT IN ('OWNER_REIMBURSEMENT', 'EVENT_SETTLEMENT')
               AND occurred_at >= $1 AND occurred_at <= $2
           )
           SELECT
@@ -289,7 +289,7 @@ async function getIncomeStatement(filters) {
                 THEN total_amount ELSE 0 END), 0) AS pending_amount
           FROM expenses
           WHERE status = 'ACTIVE'
-            AND category <> 'OWNER_REIMBURSEMENT'
+            AND category NOT IN ('OWNER_REIMBURSEMENT', 'EVENT_SETTLEMENT')
             AND occurred_at >= $1 AND occurred_at <= $2
           GROUP BY category
           ORDER BY total_amount DESC, category ASC;

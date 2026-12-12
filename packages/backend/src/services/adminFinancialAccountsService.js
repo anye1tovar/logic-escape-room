@@ -17,6 +17,7 @@ const EXPENSE_CATEGORIES = new Set([
   "MARKETING",
   "COMMISSIONS",
   "OWNER_REIMBURSEMENT",
+  "EVENT_SETTLEMENT",
   "TAXES",
   "OTHER",
 ]);
@@ -292,6 +293,7 @@ function normalizeExpenseInput(input, context = {}) {
       allocationMode === "PERCENTAGE" ? percentages.admin : null,
     description: normalizeRequiredText(input?.description, "description"),
     totalAmount,
+    eventId: input?.eventId ? normalizeId(input.eventId) : null,
     occurredAt: normalizeOccurredAt(input),
     notes: null,
     allocations: normalizeExpenseAllocations(input, totalAmount),

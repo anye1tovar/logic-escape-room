@@ -333,6 +333,7 @@ export default function AdminVisitAccounts() {
   >({});
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentAccountId, setPaymentAccountId] = useState("");
+  const [paymentEvents, setPaymentEvents] = useState<Array<{id:number; name:string; balance:number}>>([]);
   const [paymentNotes, setPaymentNotes] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<
     "idle" | "loading" | "error"
@@ -754,6 +755,7 @@ export default function AdminVisitAccounts() {
         visitPaymentsData,
         accountsData,
         reservationPaymentsData,
+        eventsData,
       ] =
         await Promise.all([
           adminRequest<VisitAccountRow>(`/api/admin/visit-accounts/${row.id}`),
@@ -771,13 +773,20 @@ export default function AdminVisitAccounts() {
                 `/api/admin/reservations/${row.reservation_id}/payments`
               )
             : Promise.resolve([]),
+          adminRequest<Array<{id:number; name:string; balance:number}>>('/api/admin/events?active=true'),
         ]);
       setPaymentVisit(visitData);
       setPaymentItems(itemsData || []);
       setVisitPayments(visitPaymentsData || []);
       setPaymentAccounts(accountsData || []);
+      setPaymentEvents(eventsData || []);
       setReservationPayments(reservationPaymentsData || []);
-      setPaymentAccountId((current) => current || String(accountsData[0]?.id || ""));
+      setPaymentAccountId((current) => {
+        const stillAvailable = current.startsWith('event:')
+          ? eventsData.some(event => String(event.id) === current.slice(6))
+          : accountsData.some(account => String(account.id) === current);
+        return stillAvailable ? current : String(accountsData[0]?.id || '');
+      });
       setPaymentStatus("idle");
     } catch {
       setPaymentStatus("error");
@@ -834,7 +843,7 @@ export default function AdminVisitAccounts() {
         method: "POST",
         body: {
           amount,
-          financialAccountId: Number(paymentAccountId),
+          ...(paymentAccountId.startsWith('event:') ? { eventId: Number(paymentAccountId.slice(6)) } : { financialAccountId: Number(paymentAccountId) }),
           notes: paymentNotes || null,
           allocations,
         },
@@ -1751,6 +1760,7 @@ export default function AdminVisitAccounts() {
                     {account.name} · {account.type}
                   </MenuItem>
                 ))}
+                {paymentEvents.map(event => <MenuItem key={`event-${event.id}`} value={`event:${event.id}`}>Evento: {event.name} · saldo ${Number(event.balance).toLocaleString('es-CO')}</MenuItem>)}
               </Select>
             </Stack>
             <TextField
