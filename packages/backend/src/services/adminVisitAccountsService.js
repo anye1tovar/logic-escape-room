@@ -189,7 +189,17 @@ function normalizePaymentAllocations(inputAllocations, amount) {
 function buildAdminVisitAccountsService(consumer) {
   async function listVisitAccounts(input = {}) {
     const status = input?.status ? normalizeStatus(input.status) : null;
-    const rows = await consumer.listVisitAccounts({ status });
+    const dateBoundary = (value, end) => {
+      if (!value) return null;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw serviceError('Fecha inválida');
+      const timestamp = Date.parse(`${value}T${end ? '23:59:59.999' : '00:00:00'}-05:00`);
+      if (!Number.isFinite(timestamp) || new Date(timestamp - 5 * 3600000).toISOString().slice(0, 10) !== value) throw serviceError('Fecha inválida');
+      return timestamp;
+    };
+    const dateFromMs = dateBoundary(input?.dateFrom, false);
+    const dateToMs = dateBoundary(input?.dateTo, true);
+    if (dateFromMs != null && dateToMs != null && dateFromMs > dateToMs) throw serviceError('La fecha inicial debe ser anterior o igual a la fecha final');
+    const rows = await consumer.listVisitAccounts({ status, dateFromMs, dateToMs });
     return rows.map(decorateVisit);
   }
 

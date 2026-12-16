@@ -91,6 +91,8 @@ type OrderItemRow = {
   courtesy_reason: string | null;
   notes: string | null;
   status: "ACTIVE" | "CANCELLED";
+  cancel_reason?: string | null;
+  cancelled_at?: number | string | null;
   recipe_id?: number | null;
   recipe_version?: number | null;
   recipe_consumption?: Array<{
@@ -292,6 +294,8 @@ export default function AdminVisitAccounts() {
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] =
     useState<StatusFilter>("OPEN_ACCOUNTS");
+  const [dateFilters, setDateFilters] = useState({ from: "", to: "" });
+  const [appliedDates, setAppliedDates] = useState(dateFilters);
   const [status, setStatus] = useState<
     | { type: "idle" }
     | { type: "loading" }
@@ -332,6 +336,7 @@ export default function AdminVisitAccounts() {
     Record<string, string>
   >({});
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
   const [paymentAccountId, setPaymentAccountId] = useState("");
   const [paymentEvents, setPaymentEvents] = useState<Array<{id:number; name:string; balance:number}>>([]);
   const [paymentNotes, setPaymentNotes] = useState("");
@@ -427,6 +432,8 @@ export default function AdminVisitAccounts() {
       if (nextStatusFilter !== "OPEN_ACCOUNTS") {
         params.set("status", nextStatusFilter);
       }
+      if (appliedDates.from) params.set("dateFrom", appliedDates.from);
+      if (appliedDates.to) params.set("dateTo", appliedDates.to);
       const query = params.toString();
       const data = await adminRequest<VisitAccountRow[]>(
         `/api/admin/visit-accounts${query ? `?${query}` : ""}`
@@ -437,10 +444,10 @@ export default function AdminVisitAccounts() {
     } catch {
       setStatus({
         type: "error",
-        message: "No se pudieron cargar las cuentas abiertas.",
+        message: "No se pudieron cargar las cuentas.",
       });
     }
-  }, [statusFilter]);
+  }, [statusFilter, appliedDates]);
 
   useEffect(() => {
     void load();
@@ -529,6 +536,8 @@ export default function AdminVisitAccounts() {
 
   async function openOrders(row: VisitAccountRow) {
     setOrderVisit(row);
+    setOrderItems([]);
+    setProducts([]);
     setOrderStatus("loading");
     setOrderError("");
     try {
@@ -536,7 +545,7 @@ export default function AdminVisitAccounts() {
         adminRequest<OrderItemRow[]>(
           `/api/admin/visit-accounts/${row.id}/order-items`
         ),
-        adminRequest<ProductRow[]>("/api/admin/cafeteria-products"),
+        row.status === "CLOSED" ? Promise.resolve([]) : adminRequest<ProductRow[]>("/api/admin/cafeteria-products"),
       ]);
       setOrderItems(itemsData || []);
       setProducts((productData || []).filter((product) => product.product_type !== "INTERNAL"));
@@ -765,7 +774,7 @@ export default function AdminVisitAccounts() {
           adminRequest<VisitPaymentRow[]>(
             `/api/admin/visit-accounts/${row.id}/payments`
           ),
-          adminRequest<PaymentAccountRow[]>(
+          row.status === "CLOSED" ? Promise.resolve([]) : adminRequest<PaymentAccountRow[]>(
             "/api/admin/visit-accounts/payment-accounts"
           ),
           row.reservation_id
@@ -773,7 +782,7 @@ export default function AdminVisitAccounts() {
                 `/api/admin/reservations/${row.reservation_id}/payments`
               )
             : Promise.resolve([]),
-          adminRequest<Array<{id:number; name:string; balance:number}>>('/api/admin/events?active=true'),
+          row.status === "CLOSED" ? Promise.resolve([]) : adminRequest<Array<{id:number; name:string; balance:number}>>('/api/admin/events?active=true'),
         ]);
       setPaymentVisit(visitData);
       setPaymentItems(itemsData || []);
@@ -794,7 +803,11 @@ export default function AdminVisitAccounts() {
   }
 
   async function openPayments(row: VisitAccountRow) {
+    setPaymentDate(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
     setPaymentVisit(row);
+    setVisitPayments([]);
+    setReservationPayments([]);
+    setPaymentItems([]);
     setSelectedPaymentItems(new Set());
     setPaymentAllocationAmounts({});
     setPaymentAmount("");
@@ -809,7 +822,7 @@ export default function AdminVisitAccounts() {
       setPaymentStatus("error");
       return;
     }
-    if (!paymentAccountId) {
+    if (!paymentAccountId || !paymentDate) {
       setPaymentStatus("error");
       return;
     }
@@ -843,6 +856,7 @@ export default function AdminVisitAccounts() {
         method: "POST",
         body: {
           amount,
+          paidAt: new Date(`${paymentDate}T12:00:00-05:00`).getTime(),
           ...(paymentAccountId.startsWith('event:') ? { eventId: Number(paymentAccountId.slice(6)) } : { financialAccountId: Number(paymentAccountId) }),
           notes: paymentNotes || null,
           allocations,
@@ -997,7 +1011,6 @@ export default function AdminVisitAccounts() {
                 const next = e.target.value as StatusFilter;
                 if (!visitStatusFilterValues.has(next)) return;
                 setStatusFilter(next);
-                void load(next);
               }}
               size="small"
             >
@@ -1008,6 +1021,11 @@ export default function AdminVisitAccounts() {
               ))}
             </Select>
           </div>
+        </div>
+        <div className="admin-crud__table-header admin-crud__table-header--controls" style={{ flexWrap: "wrap" }}>
+          <TextField label="Apertura desde" type="date" size="small" value={dateFilters.from} onChange={e => setDateFilters(current => ({...current, from:e.target.value}))} InputLabelProps={{shrink:true}} />
+          <TextField label="Apertura hasta" type="date" size="small" value={dateFilters.to} onChange={e => setDateFilters(current => ({...current, to:e.target.value}))} InputLabelProps={{shrink:true}} error={Boolean(dateFilters.from && dateFilters.to && dateFilters.from > dateFilters.to)} helperText={dateFilters.from && dateFilters.to && dateFilters.from > dateFilters.to ? "La fecha final debe ser igual o posterior a la inicial" : undefined} />
+          <Button variant="outlined" disabled={Boolean(dateFilters.from && dateFilters.to && dateFilters.from > dateFilters.to)} onClick={() => setAppliedDates({...dateFilters})}>Aplicar fechas</Button>
         </div>
         <TableContainer sx={{ overflowX: "auto" }}>
           <Table className="admin-crud__table admin-crud__table--comfortable">
@@ -1123,7 +1141,7 @@ export default function AdminVisitAccounts() {
                     sx={actionsCellSx}
                   >
                     <Stack direction="row" spacing={1} alignItems="center">
-                      <Button
+                      {row.status !== "CLOSED" && <><Button
                         variant="contained"
                         size="small"
                         onClick={() => void updateVisit(row)}
@@ -1166,6 +1184,8 @@ export default function AdminVisitAccounts() {
                           <ArrowDropDownIcon fontSize="small" />
                         </Button>
                       </ButtonGroup>
+                      </>}
+                      {row.status === "CLOSED" && <><Button variant="outlined" size="small" onClick={() => void openOrders(row)}>Ver pedidos</Button><Button variant="outlined" size="small" onClick={() => void openPayments(row)}>Ver cobros</Button></>}
                       <Menu
                         id={`visit-actions-${row.id}`}
                         anchorEl={actionMenu?.anchorEl || null}
@@ -1304,7 +1324,7 @@ export default function AdminVisitAccounts() {
               <Chip label={`${activeOrderItems.length} activos`} size="small" />
             </Stack>
 
-            <Stack direction={{ xs: "column", md: "row" }} spacing={1}>
+            {orderVisit?.status !== "CLOSED" && <><Stack direction={{ xs: "column", md: "row" }} spacing={1}>
               <TextField
                 label="Buscar producto"
                 value={productSearch}
@@ -1455,6 +1475,7 @@ export default function AdminVisitAccounts() {
               </Table>
             </TableContainer>
 
+            </>}
             <Typography component="h3" fontWeight={900}>
               Items de la cuenta
             </Typography>
@@ -1468,13 +1489,14 @@ export default function AdminVisitAccounts() {
                     <TableCell>Cobrado</TableCell>
                     <TableCell>Comercial</TableCell>
                     <TableCell>Notas</TableCell>
+                    <TableCell>Estado</TableCell>
                     <TableCell>Consumo inventario</TableCell>
                     <TableCell>Costo / ganancia</TableCell>
                     <TableCell>Acciones</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {activeOrderItems.map((item) => (
+                  {(orderVisit?.status === "CLOSED" ? orderItems : activeOrderItems).map((item) => (
                     <TableRow key={item.id} hover>
                       <TableCell>{item.product_name_snapshot}</TableCell>
                       <TableCell>
@@ -1494,6 +1516,7 @@ export default function AdminVisitAccounts() {
                         {item.courtesy_reason ? ` · ${item.courtesy_reason}` : ""}
                       </TableCell>
                       <TableCell>{item.notes || ""}</TableCell>
+                      <TableCell>{item.status === "ACTIVE" ? "Activo" : <Stack><span>Cancelado</span>{item.cancel_reason && <Typography variant="caption">{item.cancel_reason}</Typography>}{item.cancelled_at && <Typography variant="caption">{formatDateTime(item.cancelled_at)}</Typography>}</Stack>}</TableCell>
                       <TableCell sx={{ minWidth: 190 }}>
                         {item.recipe_id ? (
                           <Stack spacing={0.25}>
@@ -1553,7 +1576,7 @@ export default function AdminVisitAccounts() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Stack direction="row" spacing={1}>
+                        {orderVisit?.status !== "CLOSED" && <Stack direction="row" spacing={1}>
                           <Button
                             variant="outlined"
                             onClick={() =>
@@ -1580,20 +1603,20 @@ export default function AdminVisitAccounts() {
                           >
                             Cancelar
                           </Button>
-                        </Stack>
+                        </Stack>}
                       </TableCell>
                     </TableRow>
                   ))}
-                  {activeOrderItems.length === 0 ? (
+                  {(orderVisit?.status === "CLOSED" ? orderItems : activeOrderItems).length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9}>Sin items activos.</TableCell>
+                      <TableCell colSpan={10}>Sin items para mostrar.</TableCell>
                     </TableRow>
                   ) : null}
                 </TableBody>
               </Table>
             </TableContainer>
 
-            {cancelledOrderItems.length > 0 ? (
+            {orderVisit?.status !== "CLOSED" && cancelledOrderItems.length > 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.75 }}>
                 Cancelados: {cancelledOrderItems.length}
               </Typography>
@@ -1621,7 +1644,7 @@ export default function AdminVisitAccounts() {
       >
         <DialogTitle id="visit-payment-title">
           {paymentVisit
-            ? `Cobrar - ${paymentVisit.display_label || `Cuenta #${paymentVisit.id}`}`
+            ? `${paymentVisit.status === "CLOSED" ? "Cobros" : "Cobrar"} - ${paymentVisit.display_label || `Cuenta #${paymentVisit.id}`}`
             : "Cobrar"}
         </DialogTitle>
         <DialogContent>
@@ -1659,7 +1682,7 @@ export default function AdminVisitAccounts() {
               ) : null}
             </Stack>
 
-            <Typography component="h3" fontWeight={900}>
+            {paymentVisit?.status !== "CLOSED" && <><Typography component="h3" fontWeight={900}>
               Conceptos pendientes
             </Typography>
             <TableContainer>
@@ -1763,6 +1786,7 @@ export default function AdminVisitAccounts() {
                 {paymentEvents.map(event => <MenuItem key={`event-${event.id}`} value={`event:${event.id}`}>Evento: {event.name} · saldo ${Number(event.balance).toLocaleString('es-CO')}</MenuItem>)}
               </Select>
             </Stack>
+            <TextField label="Fecha del pago" type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} InputLabelProps={{ shrink: true }} size="small" fullWidth />
             <TextField
               label="Notas"
               value={paymentNotes}
@@ -1778,6 +1802,7 @@ export default function AdminVisitAccounts() {
                 disabled={
                   paymentStatus === "loading" ||
                   !paymentAccountId ||
+                  !paymentDate ||
                   !Number.isFinite(suggestedPaymentAmount) ||
                   suggestedPaymentAmount <= 0 ||
                   hasInvalidSelectedPaymentAmount
@@ -1787,6 +1812,7 @@ export default function AdminVisitAccounts() {
               </Button>
             </div>
 
+            </>}
             <Typography component="h3" fontWeight={900}>
               Pagos previos de reserva
             </Typography>
@@ -1830,6 +1856,7 @@ export default function AdminVisitAccounts() {
                     <TableCell>Valor</TableCell>
                     <TableCell>Estado</TableCell>
                     <TableCell>Notas</TableCell>
+                    <TableCell>Conceptos</TableCell>
                     <TableCell>Acciones</TableCell>
                   </TableRow>
                 </TableHead>
@@ -1841,8 +1868,9 @@ export default function AdminVisitAccounts() {
                       <TableCell>{formatMoney(payment.amount)}</TableCell>
                       <TableCell>{payment.status}</TableCell>
                       <TableCell>{payment.notes || ""}</TableCell>
+                      <TableCell>{(payment.allocations || []).map(allocation => `${paymentItems.find(item => item.id === allocation.orderItemId)?.product_name_snapshot || (allocation.orderItemId ? `Producto #${allocation.orderItemId}` : 'Saldo de visita')}: ${formatMoney(allocation.amount)}`).join(', ') || '—'}</TableCell>
                       <TableCell>
-                        {payment.status === "CONFIRMED" &&
+                        {paymentVisit?.status !== "CLOSED" && payment.status === "CONFIRMED" &&
                         canCurrentUserVoidPayments() ? (
                           <Button
                             variant="outlined"
@@ -1857,7 +1885,7 @@ export default function AdminVisitAccounts() {
                   ))}
                   {visitPayments.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6}>Sin pagos de visita.</TableCell>
+                      <TableCell colSpan={7}>Sin pagos de visita.</TableCell>
                     </TableRow>
                   ) : null}
                 </TableBody>

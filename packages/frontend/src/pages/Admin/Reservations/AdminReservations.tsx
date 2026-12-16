@@ -94,6 +94,7 @@ type ReservationPaymentRow = {
 };
 
 type PaymentFormState = {
+  paidAt: string;
   financialAccountId: string;
   amount: string;
   notes: string;
@@ -361,6 +362,7 @@ export default function AdminReservations() {
     ReservationPaymentRow[]
   >([]);
   const [paymentForm, setPaymentForm] = useState<PaymentFormState>({
+    paidAt: getColombiaTodayDateString(),
     financialAccountId: "",
     amount: "",
     notes: "",
@@ -676,6 +678,7 @@ export default function AdminReservations() {
     setPaymentReservation(row);
     setReservationPayments([]);
     setPaymentForm({
+      paidAt: getColombiaTodayDateString(),
       financialAccountId: "",
       amount: "",
       notes: `Abono reserva #${row.id} - ${roomName}`,
@@ -707,7 +710,7 @@ export default function AdminReservations() {
   async function createReservationPayment(allowOverpayment = false) {
     if (!paymentReservation) return;
     const amount = Number(paymentForm.amount || 0);
-    if (!paymentForm.financialAccountId || !Number.isFinite(amount) || amount <= 0) {
+    if (!paymentForm.paidAt || !paymentForm.financialAccountId || !Number.isFinite(amount) || amount <= 0) {
       setStatus({
         type: "error",
         message: "Selecciona una cuenta y un monto valido.",
@@ -721,6 +724,7 @@ export default function AdminReservations() {
         body: {
           financialAccountId: Number(paymentForm.financialAccountId),
           amount,
+          paidAt: new Date(`${paymentForm.paidAt}T12:00:00-05:00`).getTime(),
           notes: paymentForm.notes,
           allowOverpayment,
         },
@@ -1560,6 +1564,7 @@ export default function AdminReservations() {
               />
             </div>
 
+            <TextField label="Fecha del abono" type="date" value={paymentForm.paidAt} onChange={(e) => setPaymentForm((current) => ({ ...current, paidAt: e.target.value }))} InputLabelProps={{ shrink: true }} size="small" fullWidth />
             <TextField
               label="Descripcion"
               value={paymentForm.notes}
@@ -1580,6 +1585,7 @@ export default function AdminReservations() {
                 disabled={
                   status.type === "loading" ||
                   !paymentForm.financialAccountId ||
+                  !paymentForm.paidAt ||
                   Number(paymentForm.amount || 0) <= 0
                 }
               >

@@ -414,7 +414,7 @@ async function createDailyClose(payload) {
           [
             reconciliation.financialAccountId,
             difference,
-            payload.closedAt,
+            payload.range.endMs,
             reconciliation.adjustmentReason,
             String(close.id),
             payload.closedBy,

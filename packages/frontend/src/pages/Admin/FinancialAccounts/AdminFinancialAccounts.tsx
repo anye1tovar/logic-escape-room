@@ -116,6 +116,7 @@ type FormState = {
   name: string;
   type: AccountType;
   initialBalance: string;
+  initialBalanceAt: string;
   initialBalanceNotes: string;
   active: "1" | "0";
   availableForCustomerPayments: "1" | "0";
@@ -150,9 +151,12 @@ type ExpenseFilters = {
   category: string;
   costCenter: string;
   source: string;
+  dateFrom: string;
+  dateTo: string;
 };
 
 type ContributionFormState = {
+  occurredAt: string;
   financialAccountId: string;
   ownerName: string;
   contributionKind: "REIMBURSABLE" | "NON_REIMBURSABLE";
@@ -161,6 +165,7 @@ type ContributionFormState = {
 };
 
 type TransferFormState = {
+  occurredAt: string;
   fromFinancialAccountId: string;
   toFinancialAccountId: string;
   amount: string;
@@ -318,7 +323,7 @@ export default function AdminFinancialAccounts({
   const [reimbursement, setReimbursement] = useState<{ sourceType: 'EXPENSE' | 'CONTRIBUTION'; sourceId: number; allocationId?: number; owner: string; pending: number } | null>(null);
   const [reimbursementAccount, setReimbursementAccount] = useState('');
   const [reimbursementAmount, setReimbursementAmount] = useState('');
-  const [reimbursementDate, setReimbursementDate] = useState('');
+  const [reimbursementDate, setReimbursementDate] = useState(getBogotaDate());
   const [reimbursementError, setReimbursementError] = useState('');
   const [reimbursementSaving, setReimbursementSaving] = useState(false);
   const [status, setStatus] = useState<
@@ -331,6 +336,7 @@ export default function AdminFinancialAccounts({
     name: "",
     type: "CASH",
     initialBalance: "0",
+    initialBalanceAt: getBogotaDate(),
     initialBalanceNotes: "",
     active: "1",
     availableForCustomerPayments: "1",
@@ -380,10 +386,14 @@ export default function AdminFinancialAccounts({
     category: "",
     costCenter: "",
     source: "",
+    dateFrom: "",
+    dateTo: "",
   });
+  const [appliedExpenseFilters, setAppliedExpenseFilters] = useState<ExpenseFilters>(expenseFilters);
   const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
   const [contributionForm, setContributionForm] =
     useState<ContributionFormState>({
+      occurredAt: getBogotaDate(),
       financialAccountId: "",
       ownerName: "",
       contributionKind: "REIMBURSABLE",
@@ -394,6 +404,7 @@ export default function AdminFinancialAccounts({
     number | null
   >(null);
   const [transferForm, setTransferForm] = useState<TransferFormState>({
+    occurredAt: getBogotaDate(),
     fromFinancialAccountId: "",
     toFinancialAccountId: "",
     amount: "",
@@ -440,12 +451,14 @@ export default function AdminFinancialAccounts({
     }
   }
 
-  async function loadOperations(page = expensePage, pageSize = expensePageSize) {
+  async function loadOperations(page = expensePage, pageSize = expensePageSize, filters = appliedExpenseFilters) {
     try {
       const params = new URLSearchParams();
-      if (expenseFilters.category) params.set("category", expenseFilters.category);
-      if (expenseFilters.costCenter) params.set("costCenter", expenseFilters.costCenter);
-      if (expenseFilters.source) params.set("source", expenseFilters.source);
+      if (filters.category) params.set("category", filters.category);
+      if (filters.costCenter) params.set("costCenter", filters.costCenter);
+      if (filters.source) params.set("source", filters.source);
+      if (filters.dateFrom) params.set("dateFrom", filters.dateFrom);
+      if (filters.dateTo) params.set("dateTo", filters.dateTo);
       params.set("page", String(page + 1));
       params.set("pageSize", String(pageSize));
       const [expenseData, contributionData, transferData] = await Promise.all([
@@ -497,7 +510,7 @@ export default function AdminFinancialAccounts({
           name: form.name,
           type: form.type,
           initialBalance,
-          initialBalanceAt: Date.now(),
+          initialBalanceAt: dateInputToTimestamp(form.initialBalanceAt),
           initialBalanceNotes: form.initialBalanceNotes || null,
           active: form.active === "1",
           availableForCustomerPayments:
@@ -509,6 +522,7 @@ export default function AdminFinancialAccounts({
         ...prev,
         name: "",
         initialBalance: "0",
+        initialBalanceAt: getBogotaDate(),
         initialBalanceNotes: "",
       }));
       setStatus({ type: "success", message: "Cuenta financiera creada." });
@@ -594,6 +608,7 @@ export default function AdminFinancialAccounts({
   function resetContributionForm() {
     setEditingContributionId(null);
     setContributionForm({
+      occurredAt: getBogotaDate(),
       financialAccountId: "",
       ownerName: "",
       contributionKind: "REIMBURSABLE",
@@ -605,6 +620,7 @@ export default function AdminFinancialAccounts({
   function resetTransferForm() {
     setEditingTransferId(null);
     setTransferForm({
+      occurredAt: getBogotaDate(),
       fromFinancialAccountId: "",
       toFinancialAccountId: "",
       amount: "",
@@ -789,6 +805,7 @@ export default function AdminFinancialAccounts({
             contributionKind: contributionForm.contributionKind,
             amount: Number(contributionForm.amount || 0),
             description: contributionForm.description,
+            occurredAt: dateInputToTimestamp(contributionForm.occurredAt),
           },
         }
       );
@@ -812,6 +829,7 @@ export default function AdminFinancialAccounts({
   function editContribution(contribution: OwnerContributionRow) {
     setEditingContributionId(contribution.id);
     setContributionForm({
+      occurredAt: getBogotaDate(Number(contribution.occurred_at)),
       financialAccountId: String(contribution.financial_account_id),
       ownerName: contribution.owner_name || "",
       contributionKind:
@@ -857,6 +875,7 @@ export default function AdminFinancialAccounts({
             toFinancialAccountId: Number(transferForm.toFinancialAccountId),
             amount: Number(transferForm.amount || 0),
             description: transferForm.description,
+            occurredAt: dateInputToTimestamp(transferForm.occurredAt),
           },
         }
       );
@@ -880,6 +899,7 @@ export default function AdminFinancialAccounts({
   function editTransfer(transfer: TransferRow) {
     setEditingTransferId(transfer.id);
     setTransferForm({
+      occurredAt: getBogotaDate(Number(transfer.occurred_at)),
       fromFinancialAccountId: String(transfer.from_financial_account_id),
       toFinancialAccountId: String(transfer.to_financial_account_id),
       amount: String(transfer.amount),
@@ -907,7 +927,7 @@ export default function AdminFinancialAccounts({
   }
 
   const canCreate =
-    form.name.trim().length > 0 &&
+    form.name.trim().length > 0 && Boolean(form.initialBalanceAt) &&
     Number.isFinite(Number(form.initialBalance || 0)) &&
     Number(form.initialBalance || 0) >= 0;
   const activeAccounts = rows.filter((row) => normalizeBoolean(row.active));
@@ -938,13 +958,13 @@ export default function AdminFinancialAccounts({
             expenseForm.ownerName.trim().length > 0)))
   );
   const canCreateContribution = Boolean(
-    contributionForm.financialAccountId &&
+    contributionForm.occurredAt && contributionForm.financialAccountId &&
       contributionForm.ownerName.trim().length > 0 &&
       Number(contributionForm.amount || 0) > 0 &&
       contributionForm.description.trim().length > 0
   );
   const canCreateTransfer = Boolean(
-    transferForm.fromFinancialAccountId &&
+    transferForm.occurredAt && transferForm.fromFinancialAccountId &&
       transferForm.toFinancialAccountId &&
       transferForm.fromFinancialAccountId !== transferForm.toFinancialAccountId &&
       Number(transferForm.amount || 0) > 0 &&
@@ -956,7 +976,7 @@ export default function AdminFinancialAccounts({
     return <Stack spacing={0.5} sx={{ mt: 1 }}>
       <Typography variant="caption">{owner}: {pending <= 0 ? 'Reembolsado' : paid ? 'Parcialmente reembolsado' : 'Pendiente'} ? Pagado {formatMoney(paid)} ? Pendiente {formatMoney(pending)}</Typography>
       {payments.map(payment => <Typography variant="caption" key={payment.id}>Egreso #{payment.id} ? {formatDateTime(payment.occurredAt)} ? {formatMoney(payment.amount)} ? {payment.status === "ACTIVE" ? "Activo" : "Anulado"} {payment.status === "ACTIVE" && <Button size="small" color="error" onClick={() => void voidExpense(payment.id)}>Anular</Button>}</Typography>)}
-      {active && pending > 0 && <Button size="small" variant="outlined" onClick={() => { setReimbursement({ sourceType, sourceId, allocationId, owner, pending }); setReimbursementAmount(String(pending)); setReimbursementAccount(''); setReimbursementDate(''); setReimbursementError(''); }}>Registrar reembolso</Button>}
+      {active && pending > 0 && <Button size="small" variant="outlined" onClick={() => { setReimbursement({ sourceType, sourceId, allocationId, owner, pending }); setReimbursementAmount(String(pending)); setReimbursementAccount(''); setReimbursementDate(getBogotaDate()); setReimbursementError(''); }}>Registrar reembolso</Button>}
     </Stack>;
   }
   async function saveReimbursement() {
@@ -1073,6 +1093,8 @@ export default function AdminFinancialAccounts({
               fullWidth
             />
           </div>
+
+          <TextField label="Fecha del saldo inicial" type="date" value={form.initialBalanceAt} onChange={(e) => setForm((s) => ({ ...s, initialBalanceAt: e.target.value }))} InputLabelProps={{ shrink: true }} size="small" fullWidth />
 
           <div className="admin-crud__row">
             <Select
@@ -1623,7 +1645,7 @@ export default function AdminFinancialAccounts({
             </Typography>
           </div>
         </div>
-        <div className="admin-crud__table-header admin-crud__table-header--controls">
+        <div className="admin-crud__table-header admin-crud__table-header--controls" style={{ flexWrap: 'wrap' }}>
           <PlaceholderSelect
             label="Filtrar categoria"
             value={expenseFilters.category}
@@ -1680,11 +1702,15 @@ export default function AdminFinancialAccounts({
             ))}
             <MenuItem value="OWNER_PERSONAL_FUNDS">Fondos personales</MenuItem>
           </PlaceholderSelect>
+          <TextField label="Desde" type="date" size="small" value={expenseFilters.dateFrom} onChange={(e) => setExpenseFilters(current => ({ ...current, dateFrom: e.target.value }))} InputLabelProps={{ shrink: true }} />
+          <TextField label="Hasta" type="date" size="small" value={expenseFilters.dateTo} onChange={(e) => setExpenseFilters(current => ({ ...current, dateTo: e.target.value }))} InputLabelProps={{ shrink: true }} error={Boolean(expenseFilters.dateFrom && expenseFilters.dateTo && expenseFilters.dateFrom > expenseFilters.dateTo)} helperText={expenseFilters.dateFrom && expenseFilters.dateTo && expenseFilters.dateFrom > expenseFilters.dateTo ? 'Debe ser posterior o igual a Desde' : undefined} />
           <Button
             variant="outlined"
+            disabled={Boolean(expenseFilters.dateFrom && expenseFilters.dateTo && expenseFilters.dateFrom > expenseFilters.dateTo)}
             onClick={() => {
               setExpensePage(0);
-              void loadOperations(0, expensePageSize);
+              setAppliedExpenseFilters(expenseFilters);
+              void loadOperations(0, expensePageSize, expenseFilters);
             }}
           >
             Aplicar filtros
@@ -1825,6 +1851,7 @@ export default function AdminFinancialAccounts({
             </div>
           </div>
 
+          <TextField label="Fecha" type="date" value={contributionForm.occurredAt} onChange={(e) => setContributionForm((s) => ({ ...s, occurredAt: e.target.value }))} InputLabelProps={{ shrink: true }} size="small" fullWidth />
           <div className="admin-crud__row">
             <PlaceholderSelect
               label="Cuenta destino"
@@ -2018,6 +2045,7 @@ export default function AdminFinancialAccounts({
             </div>
           </div>
 
+          <TextField label="Fecha" type="date" value={transferForm.occurredAt} onChange={(e) => setTransferForm((s) => ({ ...s, occurredAt: e.target.value }))} InputLabelProps={{ shrink: true }} size="small" fullWidth />
           <div className="admin-crud__row">
             <PlaceholderSelect
               label="Cuenta origen"

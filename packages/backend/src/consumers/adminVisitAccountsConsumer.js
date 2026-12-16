@@ -83,6 +83,14 @@ async function listVisitAccounts(filters = {}) {
   } else if (filters.openOnly !== false) {
     clauses.push("visit.status NOT IN ('CLOSED', 'CANCELLED')");
   }
+  if (filters.dateFromMs != null) {
+    values.push(filters.dateFromMs);
+    clauses.push(`visit.opened_at >= $${values.length}`);
+  }
+  if (filters.dateToMs != null) {
+    values.push(filters.dateToMs);
+    clauses.push(`visit.opened_at <= $${values.length}`);
+  }
 
   const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const result = await db.query(

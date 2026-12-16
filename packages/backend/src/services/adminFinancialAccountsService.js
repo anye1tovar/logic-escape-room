@@ -434,6 +434,11 @@ function buildAdminFinancialAccountsService(consumer) {
       input?.costCenter ?? input?.cost_center ?? ""
     ).trim().toUpperCase();
     const rawSource = String(input?.source ?? "").trim().toUpperCase();
+    const dateFromMs = dateToStartMs(input?.dateFrom);
+    const dateToMs = dateToEndMs(input?.dateTo);
+    if (dateFromMs != null && dateToMs != null && dateFromMs > dateToMs) {
+      throw badRequest("dateFrom must be <= dateTo");
+    }
     const page = Math.max(1, Math.trunc(Number(input?.page) || 1));
     const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(input?.pageSize) || 10)));
     if (rawCategory && !EXPENSE_CATEGORIES.has(rawCategory)) {
@@ -451,6 +456,8 @@ function buildAdminFinancialAccountsService(consumer) {
       category: rawCategory || null,
       costCenter: rawCostCenter || null,
       source,
+      dateFromMs,
+      dateToMs,
       limit: pageSize,
       offset: (page - 1) * pageSize,
     });

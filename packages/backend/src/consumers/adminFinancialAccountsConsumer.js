@@ -671,6 +671,14 @@ async function voidExpense(id, payload) {
 async function listExpenses(filters = {}) {
   const values = [];
   const clauses = [];
+  if (filters.dateFromMs != null) {
+    values.push(filters.dateFromMs);
+    clauses.push(`expense.occurred_at >= $${values.length}`);
+  }
+  if (filters.dateToMs != null) {
+    values.push(filters.dateToMs);
+    clauses.push(`expense.occurred_at <= $${values.length}`);
+  }
   if (filters.category) {
     values.push(filters.category);
     clauses.push(`expense.category = $${values.length}`);
