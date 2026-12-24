@@ -402,7 +402,7 @@ async function listVisitPayments(visitAccountId) {
     `
       SELECT
         payment.*,
-        COALESCE(account.name, 'Evento: ' || event.name) AS financial_account_name,
+        COALESCE(account.name, 'Evento: ' || event.name, 'Bono: ' || voucher.code) AS financial_account_name,
         account.type AS financial_account_type,
         creator.name AS created_by_name,
         COALESCE(JSON_AGG(
@@ -418,10 +418,11 @@ async function listVisitPayments(visitAccountId) {
       LEFT JOIN financial_accounts account
         ON account.id = payment.financial_account_id
       LEFT JOIN cultural_events event ON event.id = payment.event_id
+      LEFT JOIN gift_vouchers voucher ON voucher.id = payment.gift_voucher_id
       LEFT JOIN users creator ON creator.id = payment.created_by
       LEFT JOIN payment_allocations allocation ON allocation.payment_id = payment.id
       WHERE payment.visit_account_id = $1
-      GROUP BY payment.id, account.id, creator.id, event.id
+      GROUP BY payment.id, account.id, creator.id, event.id, voucher.id
       ORDER BY payment.paid_at DESC, payment.id DESC;
     `,
     [visitAccountId]
@@ -447,10 +448,13 @@ async function createVisitPayment(payload) {
   const client = await db.pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      "SELECT id FROM visit_accounts WHERE id = $1 FOR UPDATE;",
+    const lockedVisit = await client.query(
+      "SELECT id, status FROM visit_accounts WHERE id = $1 FOR UPDATE;",
       [payload.visitAccountId]
     );
+    if (!lockedVisit.rows[0] || ['CLOSED', 'CANCELLED'].includes(lockedVisit.rows[0].status)) {
+      const err = new Error('La cuenta no permite pagos'); err.status = 409; throw err;
+    }
     const pendingResult = await client.query(
       `
         SELECT
@@ -489,6 +493,16 @@ async function createVisitPayment(payload) {
 
     if (payload.eventId) {
       await require('../services/eventBalance').assertAvailable(client, payload.eventId, payload.amount);
+    }
+    if (payload.giftVoucherId) {
+      const voucher = await client.query('SELECT id, amount, status FROM gift_vouchers WHERE id = $1 FOR UPDATE', [payload.giftVoucherId]);
+      if (!voucher.rows[0] || voucher.rows[0].status !== 'ACTIVE') {
+        const err = new Error('Bono no disponible'); err.status = 409; throw err;
+      }
+      const used = await client.query("SELECT COALESCE(SUM(amount), 0) AS total FROM visit_payments WHERE gift_voucher_id = $1 AND status = 'CONFIRMED'", [payload.giftVoucherId]);
+      if (payload.amount > Number(voucher.rows[0].amount) - Number(used.rows[0].total)) {
+        const err = new Error('El valor supera el saldo disponible del bono'); err.status = 409; throw err;
+      }
     }
 
     for (const allocation of payload.allocations) {
@@ -539,13 +553,14 @@ async function createVisitPayment(payload) {
           amount,
           financial_account_id,
           event_id,
+          gift_voucher_id,
           paid_at,
           notes,
           created_by,
           created_at,
           status
         )
-        VALUES ($1, $2, $3, $8, $4, $5, $6, $7, 'CONFIRMED')
+        VALUES ($1, $2, $3, $8, $9, $4, $5, $6, $7, 'CONFIRMED')
         RETURNING *;
       `,
       [
@@ -557,6 +572,7 @@ async function createVisitPayment(payload) {
         payload.createdBy,
         payload.createdAt,
         payload.eventId,
+        payload.giftVoucherId,
       ]
     );
     const payment = paymentResult.rows[0];
@@ -581,7 +597,7 @@ async function createVisitPayment(payload) {
       );
     }
 
-    const movementResult = payload.eventId ? null : await client.query(
+    const movementResult = payload.eventId || payload.giftVoucherId ? null : await client.query(
       `
         INSERT INTO financial_movements (
           financial_account_id,

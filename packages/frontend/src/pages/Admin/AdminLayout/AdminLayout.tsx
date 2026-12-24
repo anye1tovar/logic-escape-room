@@ -48,6 +48,7 @@ const navGroups: NavGroup[] = [
         roles: ["admin", "game_master"],
       },
       { to: "/admin/dashboard/eventos", label: "Eventos", roles: ["admin", "game_master"] },
+      { to: "/admin/dashboard/bonos", label: "Bonos de regalo", roles: ["admin", "game_master"] },
       {
         to: "/admin/dashboard/cronometraje",
         label: "Cronometraje",

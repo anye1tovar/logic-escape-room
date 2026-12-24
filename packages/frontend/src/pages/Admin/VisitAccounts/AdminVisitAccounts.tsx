@@ -31,6 +31,16 @@ import "../adminCrud.scss";
 
 type VisitStatus = "OPEN" | "PARTIALLY_PAID" | "PAID" | "CLOSED" | "CANCELLED";
 
+type SelectedVoucher = {
+  id: number;
+  code: string;
+  amount?: number | null;
+  balance: number;
+  buyer_name: string | null;
+  buyer_contact: string | null;
+  notes: string | null;
+};
+
 type VisitAccountRow = {
   id: number;
   reservation_id: number | null;
@@ -336,6 +346,9 @@ export default function AdminVisitAccounts() {
     Record<string, string>
   >({});
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [voucherCode, setVoucherCode] = useState("");
+  const [selectedVoucher, setSelectedVoucher] = useState<SelectedVoucher | null>(null);
+  const [voucherError, setVoucherError] = useState("");
   const [paymentDate, setPaymentDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
   const [paymentAccountId, setPaymentAccountId] = useState("");
   const [paymentEvents, setPaymentEvents] = useState<Array<{id:number; name:string; balance:number}>>([]);
@@ -710,6 +723,13 @@ export default function AdminVisitAccounts() {
   const somePayableSelected =
     selectedPayableCount > 0 && selectedPayableCount < payablePaymentItems.length;
   const suggestedPaymentAmount = selectedPaymentTotal || Number(paymentAmount || 0);
+  const voucherAppliedAmount = selectedVoucher
+    ? Math.min(Math.max(selectedPaymentTotal, 0), Number(selectedVoucher.balance))
+    : 0;
+  const remainingSelectedAmount = Math.max(selectedPaymentTotal - voucherAppliedAmount, 0);
+  const remainingVoucherBalance = selectedVoucher
+    ? Math.max(Number(selectedVoucher.balance) - voucherAppliedAmount, 0)
+    : 0;
   const hasInvalidSelectedPaymentAmount = payablePaymentItems.some((item) => {
     if (!selectedPaymentItems.has(item.key)) return false;
     const amount = Number(paymentAllocationAmounts[item.key] || 0);
@@ -803,6 +823,9 @@ export default function AdminVisitAccounts() {
   }
 
   async function openPayments(row: VisitAccountRow) {
+    setVoucherCode("");
+    setSelectedVoucher(null);
+    setVoucherError("");
     setPaymentDate(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
     setPaymentVisit(row);
     setVisitPayments([]);
@@ -817,12 +840,12 @@ export default function AdminVisitAccounts() {
 
   async function registerPayment() {
     if (!paymentVisit) return;
-    const amount = selectedPaymentTotal || Number(paymentAmount || 0);
+    const amount = selectedVoucher ? voucherAppliedAmount : selectedPaymentTotal || Number(paymentAmount || 0);
     if (!Number.isFinite(amount) || amount <= 0) {
       setPaymentStatus("error");
       return;
     }
-    if (!paymentAccountId || !paymentDate) {
+    if ((!paymentAccountId && !selectedVoucher) || !paymentDate || (selectedVoucher && selectedPaymentTotal <= 0)) {
       setPaymentStatus("error");
       return;
     }
@@ -844,11 +867,16 @@ export default function AdminVisitAccounts() {
       setPaymentStatus("error");
       return;
     }
-    const allocations = selectedAllocations.map(({ item, amount }) => ({
-      orderItemId: item.orderItemId,
-      component: item.orderItemId ? null : "VISIT_BALANCE",
-      amount,
-    }));
+    let remainingToAllocate = amount;
+    const allocations = selectedAllocations.flatMap(({ item, amount: itemAmount }) => {
+      const allocatedAmount = selectedVoucher ? Math.min(itemAmount, remainingToAllocate) : itemAmount;
+      remainingToAllocate -= allocatedAmount;
+      return allocatedAmount > 0 ? [{
+        orderItemId: item.orderItemId,
+        component: item.orderItemId ? null : "VISIT_BALANCE",
+        amount: allocatedAmount,
+      }] : [];
+    });
 
     setPaymentStatus("loading");
     try {
@@ -857,7 +885,7 @@ export default function AdminVisitAccounts() {
         body: {
           amount,
           paidAt: new Date(`${paymentDate}T12:00:00-05:00`).getTime(),
-          ...(paymentAccountId.startsWith('event:') ? { eventId: Number(paymentAccountId.slice(6)) } : { financialAccountId: Number(paymentAccountId) }),
+          ...(selectedVoucher ? { giftVoucherId: selectedVoucher.id } : paymentAccountId.startsWith('event:') ? { eventId: Number(paymentAccountId.slice(6)) } : { financialAccountId: Number(paymentAccountId) }),
           notes: paymentNotes || null,
           allocations,
         },
@@ -866,10 +894,24 @@ export default function AdminVisitAccounts() {
       setPaymentAllocationAmounts({});
       setPaymentAmount("");
       setPaymentNotes("");
+      setSelectedVoucher(null);
+      setVoucherCode("");
       await loadPaymentData(paymentVisit);
       await load();
-    } catch {
+    } catch (error) {
+      setVoucherError(error instanceof Error ? error.message : "No se pudo registrar el cobro");
       setPaymentStatus("error");
+    }
+  }
+
+  async function findVoucher() {
+    setSelectedVoucher(null);
+    setVoucherError("");
+    try {
+      const voucher = await adminRequest<SelectedVoucher>(`/api/admin/gift-vouchers/lookup?code=${encodeURIComponent(voucherCode.trim())}`);
+      setSelectedVoucher(voucher);
+    } catch (error) {
+      setVoucherError(error instanceof Error ? error.message : "No se encontró el bono");
     }
   }
 
@@ -1773,6 +1815,7 @@ export default function AdminVisitAccounts() {
               <Select
                 value={paymentAccountId}
                 onChange={(e) => setPaymentAccountId(String(e.target.value))}
+                disabled={selectedVoucher != null}
                 size="small"
                 displayEmpty
                 fullWidth
@@ -1786,6 +1829,42 @@ export default function AdminVisitAccounts() {
                 {paymentEvents.map(event => <MenuItem key={`event-${event.id}`} value={`event:${event.id}`}>Evento: {event.name} · saldo ${Number(event.balance).toLocaleString('es-CO')}</MenuItem>)}
               </Select>
             </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+              <TextField label="Código del bono" size="small" fullWidth value={voucherCode} onChange={(e) => { setVoucherCode(e.target.value); setSelectedVoucher(null); setVoucherError(""); }} />
+              <Stack direction="row" spacing={1} flexShrink={0}>
+                <Button sx={{ whiteSpace: "nowrap" }} variant="outlined" onClick={() => void findVoucher()} disabled={!voucherCode.trim()}>Buscar bono</Button>
+                {selectedVoucher && <Button sx={{ whiteSpace: "nowrap" }} onClick={() => { setSelectedVoucher(null); setVoucherCode(""); }}>Quitar bono</Button>}
+              </Stack>
+            </Stack>
+            {selectedVoucher && <>
+              <TableContainer>
+                <Table size="small" aria-label="Datos del bono seleccionado">
+                  <TableHead><TableRow>
+                    <TableCell>Código</TableCell>
+                    <TableCell>Valor inicial</TableCell>
+                    <TableCell>Saldo disponible</TableCell>
+                    <TableCell>Saldo después de aplicar</TableCell>
+                    <TableCell>Comprador</TableCell>
+                    <TableCell>Teléfono o WhatsApp</TableCell>
+                    <TableCell>Notas</TableCell>
+                  </TableRow></TableHead>
+                  <TableBody><TableRow>
+                    <TableCell>{selectedVoucher.code}</TableCell>
+                    <TableCell>{selectedVoucher.amount == null ? "—" : formatMoney(selectedVoucher.amount)}</TableCell>
+                    <TableCell>{formatMoney(selectedVoucher.balance)}</TableCell>
+                    <TableCell>{formatMoney(remainingVoucherBalance)}</TableCell>
+                    <TableCell>{selectedVoucher.buyer_name || "—"}</TableCell>
+                    <TableCell>{selectedVoucher.buyer_contact || "—"}</TableCell>
+                    <TableCell sx={{ whiteSpace: "pre-wrap", minWidth: 160, overflowWrap: "anywhere" }}>{selectedVoucher.notes || "—"}</TableCell>
+                  </TableRow></TableBody>
+                </Table>
+              </TableContainer>
+              {selectedPaymentTotal > 0 && <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <Typography>Valor a aplicar del bono: {formatMoney(voucherAppliedAmount)}</Typography>
+                {remainingSelectedAmount > 0 && <Typography>Restante por cobrar: {formatMoney(remainingSelectedAmount)}</Typography>}
+              </Stack>}
+            </>}
+            {voucherError && <Alert severity="error">{voucherError}</Alert>}
             <TextField label="Fecha del pago" type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} InputLabelProps={{ shrink: true }} size="small" fullWidth />
             <TextField
               label="Notas"
@@ -1801,14 +1880,15 @@ export default function AdminVisitAccounts() {
                 onClick={() => void registerPayment()}
                 disabled={
                   paymentStatus === "loading" ||
-                  !paymentAccountId ||
+                  (!paymentAccountId && !selectedVoucher) ||
                   !paymentDate ||
                   !Number.isFinite(suggestedPaymentAmount) ||
                   suggestedPaymentAmount <= 0 ||
+                  (selectedVoucher != null && selectedPaymentTotal <= 0) ||
                   hasInvalidSelectedPaymentAmount
                 }
               >
-                Confirmar cobro
+                {selectedVoucher ? "Aplicar bono" : "Confirmar cobro"}
               </Button>
             </div>
 

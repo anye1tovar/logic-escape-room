@@ -492,17 +492,21 @@ function buildAdminVisitAccountsService(consumer) {
       throw serviceError("Payment exceeds visit pending amount", 409);
     }
 
+    const giftVoucherId = input?.giftVoucherId ? normalizePositiveInt(input.giftVoucherId, 'giftVoucherId') : null;
     const eventId = input?.eventId ? normalizePositiveInt(input.eventId, 'eventId') : null;
-    const financialAccountId = eventId ? null : normalizePositiveInt(
+    if (giftVoucherId && (eventId || input?.financialAccountId || input?.financial_account_id)) {
+      throw serviceError('Un bono no puede combinarse con otra fuente en el mismo pago');
+    }
+    const financialAccountId = eventId || giftVoucherId ? null : normalizePositiveInt(
       input?.financialAccountId ?? input?.financial_account_id,
       "financialAccountId"
     );
-    const account = eventId ? null : await consumer.getFinancialAccountForPayment(
+    const account = eventId || giftVoucherId ? null : await consumer.getFinancialAccountForPayment(
       financialAccountId
     );
-    if (!eventId && !account) throw serviceError("Financial account not found", 404);
+    if (!eventId && !giftVoucherId && !account) throw serviceError("Financial account not found", 404);
     if (
-      !eventId && (!isActiveBoolean(account.active) ||
+      !eventId && !giftVoucherId && (!isActiveBoolean(account.active) ||
       !isActiveBoolean(account.available_for_customer_payments)
       )) {
       throw serviceError(
@@ -511,6 +515,10 @@ function buildAdminVisitAccountsService(consumer) {
       );
     }
 
+    if (giftVoucherId && (!Array.isArray(input?.allocations) ||
+      input.allocations.reduce((sum, allocation) => sum + Number(allocation?.amount || 0), 0) !== amount)) {
+      throw serviceError('Selecciona los conceptos que cubrirá el bono');
+    }
     const allocations = normalizePaymentAllocations(input?.allocations, amount);
     const createdAt = Date.now();
     return consumer.createVisitPayment({
@@ -518,6 +526,7 @@ function buildAdminVisitAccountsService(consumer) {
       amount,
       financialAccountId,
       eventId,
+      giftVoucherId,
       paidAt: normalizeTimestamp(input?.paidAt ?? input?.paid_at, createdAt),
       notes: normalizeText(input?.notes),
       createdBy: normalizeUserId(context?.user),

@@ -55,6 +55,7 @@ const AdminReservations = lazy(
 const AdminVisitAccounts = lazy(
   () => import("./pages/Admin/VisitAccounts/AdminVisitAccounts"),
 );
+const AdminGiftVouchers = lazy(() => import("./pages/Admin/GiftVouchers/AdminGiftVouchers"));
 const AdminEvents = lazy(() => import('./pages/Admin/Events/AdminEvents'));
 const AdminTiming = lazy(() => import("./pages/Admin/Timing/AdminTiming"));
 const AdminCafeteriaProducts = lazy(
@@ -269,6 +270,7 @@ function App() {
               <Route index element={<AdminReservations />} />
               <Route path="reservas" element={<AdminReservations />} />
               <Route path="cuentas" element={<AdminVisitAccounts />} />
+              <Route path="bonos" element={<AdminGiftVouchers />} />
               <Route path="eventos" element={<AdminEvents />} />
               <Route path="cronometraje" element={<AdminTiming />} />
               <Route path="precios" element={<AdminRates />} />

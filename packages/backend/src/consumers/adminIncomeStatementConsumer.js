@@ -69,7 +69,7 @@ async function getIncomeStatement(filters) {
           SELECT
             COALESCE(SUM(amount) FILTER (
               WHERE type = 'INCOME'
-                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT', 'EVENT_INCOME')
+                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT', 'EVENT_INCOME', 'GIFT_VOUCHER')
             ), 0)::INTEGER AS other_income,
             COALESCE(SUM(amount) FILTER (WHERE type = 'ADJUSTMENT'), 0)::INTEGER AS adjustments,
             COALESCE(SUM(amount) FILTER (WHERE type = 'OWNER_CONTRIBUTION'), 0)::INTEGER AS owner_contributions,
@@ -218,7 +218,7 @@ async function getIncomeStatement(filters) {
             UNION ALL
             SELECT occurred_at, 0, 0,
               CASE WHEN type = 'INCOME'
-                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT', 'EVENT_INCOME')
+                AND COALESCE(source_type, '') NOT IN ('RESERVATION_PAYMENT', 'VISIT_PAYMENT', 'EVENT_INCOME', 'GIFT_VOUCHER')
                 THEN amount ELSE 0 END,
               0, 0, 0, 0, 0,
               CASE WHEN type = 'ADJUSTMENT' THEN amount ELSE 0 END

@@ -936,6 +936,23 @@ async function initSchema() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS gift_vouchers (
+      id SERIAL PRIMARY KEY,
+      code TEXT NOT NULL CHECK (length(trim(code)) > 0),
+      amount INTEGER NOT NULL CHECK (amount > 0),
+      buyer_name TEXT, buyer_contact TEXT, notes TEXT,
+      sold_at BIGINT NOT NULL, created_at BIGINT NOT NULL, created_by INTEGER,
+      financial_account_id INTEGER NOT NULL REFERENCES financial_accounts(id),
+      financial_movement_id INTEGER REFERENCES financial_movements(id),
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      voided_at BIGINT, voided_by INTEGER, void_reason TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS gift_vouchers_code_unique ON gift_vouchers (lower(trim(code)));
+    ALTER TABLE visit_payments ADD COLUMN IF NOT EXISTS gift_voucher_id INTEGER REFERENCES gift_vouchers(id);
+    CREATE INDEX IF NOT EXISTS visit_payments_voucher_idx ON visit_payments(gift_voucher_id, status);
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS payment_allocations (
       id SERIAL PRIMARY KEY,
       payment_id INTEGER NOT NULL REFERENCES visit_payments(id),

@@ -10,6 +10,7 @@ function mock(balance = 100, existingExpense = null, closedEvents = []) {
   const calls = [];
   const client = { release() {}, async query(sql, params) {
     calls.push({sql,params});
+    if (sql.includes('SELECT id, status FROM visit_accounts')) return {rows:[{id:1,status:'OPEN'}]};
     if (sql.includes('SELECT * FROM expenses WHERE id')) return {rows: existingExpense ? [existingExpense] : []};
     if (sql.includes('UPDATE expenses') && sql.includes('RETURNING *')) return {rows: [{id:8}]};
     if (sql.includes('SELECT * FROM cultural_events')) return {rows:[{id:params[0],active:!closedEvents.includes(Number(params[0]))}]};
